@@ -13,11 +13,19 @@
 import {render} from 'ink';
 import {parseArgs} from 'node:util';
 import {Dashboard} from './dashboard.tsx';
-import {Engine, killScripts, type Level, LEVELS} from './engine.ts';
+import {Engine, killScripts, type Level, LEVELS, PATHS} from './engine.ts';
 import {headless} from './headless.ts';
 
 const usage = (code: number) => {
-	console.error('usage: tmpura [--headless] [--level none|recommended|all] [--dry-run]');
+	const text = [
+		'usage: tmpura [--headless] [--level none|recommended|all] [--dry-run]',
+		'',
+		`your tasks     ${PATHS.userTasks}/*.sh (loaded at start; how to write one: ${PATHS.guide})`,
+		`task base      ${PATHS.lib}/task.sh (TMPURA_LIB)`,
+		`built-in tasks ${PATHS.builtInTasks}`,
+		`logs, reports  ${PATHS.logs}`,
+	].join('\n');
+	(code ? console.error : console.log)(text);
 	process.exit(code);
 };
 

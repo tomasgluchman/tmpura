@@ -63,6 +63,8 @@ const CONFIG = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), '
 const SCAN_TIMEOUT = 120;
 const SCAN_CONCURRENCY = 4;
 const LOG_DIR = process.platform === 'darwin' ? join(homedir(), 'Library/Logs/tmpura') : join(CONFIG, 'logs');
+/** Where things live, for --help (users and agents writing their own tasks look here). */
+export const PATHS = {userTasks: join(CONFIG, 'tasks'), guide: join(ROOT, 'TASKS.md'), lib: LIB, builtInTasks: join(ROOT, 'tasks'), logs: LOG_DIR};
 
 export const freeKb = () => {
 	const s = statfsSync(homedir());

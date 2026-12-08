@@ -2,19 +2,24 @@
 
 Regular cleanup and maintenance for macOS. A full-screen terminal dashboard shows what can be cleaned,
 how big it is and how risky, and lets you pick items one by one. A headless mode runs the same cleanup
-from cron or launchd.
+from cron or launchd. Your own cleanup tasks for things only your machine has are one small bash file
+each.
 
 ## Install
 
 Requires Node.js 22+ and macOS (Linux and Windows: see [Platforms](#platforms)).
 
 ```sh
-git clone <repo> tmpura && cd tmpura
+npm install -g tmpura
+```
+
+From source:
+
+```sh
+git clone https://github.com/tomasgluchman/tmpura.git && cd tmpura
 npm install          # also builds dist/
 npm link             # puts `tmpura` on PATH
 ```
-
-From npm, once published: `npm install -g tmpura`.
 
 ## Use
 
@@ -30,6 +35,27 @@ Without a terminal (cron, launchd, a pipe) tmpura always runs headless. The exit
 or a scan failed, 130 when interrupted. The first Ctrl+C (or SIGTERM) finishes the current item and writes
 the report; a second one quits at once.
 Log: `~/Library/Logs/tmpura/YYYY-MM-DD.log`.
+
+## Your own tasks
+
+Something only your machine piles up (a tool's temp files, an app's cache, old exports)? Write a
+task for it: one bash file in `~/.config/tmpura/tasks/`. tmpura loads it at start next to the
+built-in tasks, with sizes, selection, in-use protection and reports; updates never touch the
+folder. A file named like a built-in task replaces it.
+
+```sh
+#!/bin/bash
+TITLE="Yarn cache"
+RECOMMENDED=yes
+COMMAND="yarn cache clean"
+scan() { command -v yarn >/dev/null && item_cmd "$(dir_kb "$(yarn cache dir)")"; }
+run_cmd() { yarn cache clean; }
+. "$TMPURA_LIB/task.sh"
+```
+
+[TASKS.md](TASKS.md) has more examples, the rules and how to test a task; `tmpura -h` prints the
+paths. A coding agent can write tasks for you: ask it to "create a tmpura task for …" and point it
+to TASKS.md, which has a section for agents.
 
 ### Dashboard
 
@@ -89,24 +115,10 @@ Deleting an open file would not free its space until the app closes it, and the 
 
 ## Tasks
 
-Each task is a small bash script in `tasks/`. It describes itself, lists its items with size and
-risk, and cleans the items it is given, one at a time, reporting each result. The protocol and all
-variables are documented in [`lib/task.sh`](lib/task.sh). Example:
-
-```sh
-#!/bin/bash
-TITLE="Logs older than 30 days (~/Library/Logs)"
-OS=darwin; RECOMMENDED=yes
-scan() { find "$HOME/Library/Logs" -type f -mtime +30 -print0 2>/dev/null | sized; }
-. "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"
-```
-
-A task can offer an option, an extra command that is never recommended:
-`option_cmd <name> "<label>" [kB]` in `scan`, and `run_cmd` gets `<name>` as `$1` (see
-[`tasks/brew_cleanup.sh`](tasks/brew_cleanup.sh)).
-
-Your own tasks go to `~/.config/tmpura/tasks/*.sh` and use `. "$TMPURA_LIB/task.sh"` on the last
-line. A task there replaces a built-in task of the same file name.
+Each task is a small bash script: built-in ones in `tasks/`, yours in `~/.config/tmpura/tasks/`. It
+describes itself, lists its items with size and risk, and cleans the items it is given, one at a
+time, reporting each result. Writing one: [TASKS.md](TASKS.md). The protocol, variables and helpers
+are documented in [`lib/task.sh`](lib/task.sh).
 
 Deletion goes only through `safe_rm`: paths at least two levels below `$HOME`, no symlinks, no `..`,
 and no folder on the way that is a symlink leading outside `$HOME` (such items fail with "refused").
