@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+// cleansh — regular cleanup and maintenance for macOS.
+//
+// Usage:
+//   cleansh                    dashboard: scan, pick items, watch progress; analysis tab
+//   cleansh --headless [--level none|recommended|all]
+//                              no UI (cron/launchd): cleans items up to the level (default recommended)
+//   cleansh --dry-run          deletes nothing, shows what would be done (combines with the above)
+//
+// Without a terminal (stdout is not a TTY) it always runs headless.
+// Log: ~/Library/Logs/cleansh/YYYY-MM-DD.log
+
+import {render} from 'ink';
+import {parseArgs} from 'node:util';
+import {Dashboard} from './dashboard.tsx';
+import {Engine, killScripts, type Level, LEVELS} from './engine.ts';
+import {headless} from './headless.ts';
+
+const usage = (code: number) => {
+	console.error('usage: cleansh [--headless] [--level none|recommended|all] [--dry-run]');
+	process.exit(code);
+};
+
+let values;
+try {
+	({values} = parseArgs({
+		options: {
+			headless: {type: 'boolean', default: false},
+			level: {type: 'string', default: 'recommended'},
+			'dry-run': {type: 'boolean', default: false},
+			help: {type: 'boolean', short: 'h', default: false},
+		},
+	}));
+} catch {
+	usage(2);
+}
+if (values!.help) usage(0);
+if (!LEVELS.includes(values!.level as Level)) usage(2);
+const dryRun = values!['dry-run'];
+
+if (values!.headless || !process.stdout.isTTY || !process.stdin.isTTY) {
+	process.exit(await headless(values!.level as Level, dryRun));
+}
+
+const engine = new Engine(() => {}, dryRun);
+// incrementalRendering rewrites only changed lines. Without it Ink erases and redraws the whole screen
+// every frame, which flickers in terminals without synchronized output (e.g. Terminal.app).
+// The kitty keyboard protocol, where the terminal supports it, reports Ctrl+Enter and Cmd+Enter.
+// Ctrl+C is handled by the dashboard: during a run it asks to stop instead of leaving the cleanup running.
+const app = render(<Dashboard engine={engine} />, {
+	alternateScreen: true,
+	exitOnCtrlC: false,
+	incrementalRendering: true,
+	kittyKeyboard: {mode: 'auto'},
+});
+await app.waitUntilExit();
+killScripts(); // a scan or analysis still running
+// The alternate screen disappears on exit, so print a summary to the terminal.
+for (const line of engine.log.filter(l => l.startsWith('==') || l.startsWith('    !'))) console.log(line);
+process.exit(0);

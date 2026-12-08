@@ -1,0 +1,34 @@
+{
+  "name": "cleansh",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p .",
+    "dev": "tsx src/main.tsx",
+    "typecheck": "tsc --noEmit -p .",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "ink": "^8.0.0",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "typescript": "^7.0.2",
+    "tsx": "^4.23.15"
+  },
+  "version": "0.1.0",
+  "description": "Regular cleanup and maintenance for macOS: a terminal dashboard and a headless mode for cron",
+  "bin": {
+    "cleansh": "dist/main.js"
+  },
+  "files": [
+    "dist",
+    "lib",
+    "tasks",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}

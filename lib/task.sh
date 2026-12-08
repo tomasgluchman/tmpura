@@ -1,0 +1,170 @@
+# lib/task.sh — shared base for task scripts (tasks/*.sh and ~/.config/cleansh/tasks/*.sh).
+#
+# A task sets these variables and functions, then sources this file:
+#   TITLE         display name
+#   SECTION       caches | installs | files | services (default caches)
+#   RECOMMENDED   yes = harmless to delete (caches, temp files, old versions), no = review first (default no)
+#   RISK_NOTE     what can go wrong
+#   COMMAND       command shown to the user (optional)
+#   OS            platforms the task runs on, as in Node's process.platform: "darwin", "darwin linux" (default: all)
+#   BLOCKED_BY    `pgrep -f` pattern of an app; items it has open are never touched (optional)
+#   BLOCKED_NAME  display name of that app
+#   TIMEOUT       run time limit in seconds (default 900)
+#   scan()        prints items with `sized` or `item_cmd`
+#   run_cmd()     runs the command behind item "@" (tasks using item_cmd)
+#   run_item()    handles one item (default: "@" → run_cmd, otherwise safe_rm)
+#   needs_sudo    run_cmd helper for commands that need root (see below)
+#
+# Protocol, tab-separated lines:
+#   <task> meta  → <key>\t<value>
+#   <task> scan  → item\t<kB|->\t<yes|no>\t<id>\t<in use by> · note\t<text>
+#   <task> run   ← item ids separated by NUL on stdin
+#                → start\t<id> · ok\t<id> · err\t<id>\t<text> · log\t<text> · sudo\t<command>\t<warning>
+
+set -u
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.bun/bin"
+export HOMEBREW_NO_AUTO_UPDATE=1
+# brew cleanup and brew uninstall would otherwise also uninstall dependencies nobody selected.
+export HOMEBREW_NO_AUTOREMOVE=1
+: "${SECTION:=caches}" "${RECOMMENDED:=no}" "${RISK_NOTE:=}" "${COMMAND:=}" "${OS:=}"
+: "${BLOCKED_BY:=}" "${BLOCKED_NAME:=$BLOCKED_BY}" "${TIMEOUT:=900}"
+
+# ---------- helpers for tasks ----------
+
+children() { find "$1" -mindepth 1 -maxdepth 1 -print0 2>/dev/null; }
+dir_kb() { du -sk "$@" 2>/dev/null | awk '{s += $1} END {print s + 0}'; }
+note() { printf 'note\t%s\n' "$*"; }
+
+# Files the BLOCKED_BY app has open go to $OPEN_LIST, one per line; "*" when they can't be listed
+# (everything then counts as in use). Empty $OPEN_LIST = the app isn't running. Called again before
+# each item of a run, so an app started or a file opened meanwhile is respected.
+OPEN_LIST="" OPEN_FILE=""
+list_open_files() {
+  [ -n "$BLOCKED_BY" ] || return 0
+  local pids rc
+  pids=$(pgrep -f "$BLOCKED_BY" 2>/dev/null); rc=$?
+  OPEN_LIST=""
+  [ $rc -eq 1 ] && return 0
+  if [ -z "$OPEN_FILE" ]; then
+    OPEN_FILE=$(mktemp "${TMPDIR:-/tmp}/cleansh.XXXXXX") || exit 1
+    trap 'rm -f "$OPEN_FILE"' EXIT
+  fi
+  OPEN_LIST=$OPEN_FILE
+  : >"$OPEN_LIST"
+  [ $rc -eq 0 ] && lsof -Fn -p "$(echo $pids | tr ' ' ,)" 2>/dev/null | sed -n 's/^n//p' >"$OPEN_LIST"
+  [ -s "$OPEN_LIST" ] || echo '*' >"$OPEN_LIST"
+}
+
+# The item is "@" or a path the app has open (the path itself or anything below it).
+# lsof may print /private/var for /var, so the path is matched anywhere in the line.
+in_use() {
+  [ -n "$OPEN_LIST" ] || return 1
+  [ "$1" = @ ] || grep -qxF '*' "$OPEN_LIST" || grep -qxF -- "$1" "$OPEN_LIST" || grep -qF -- "$1/" "$OPEN_LIST"
+}
+
+# NUL-separated paths on stdin → item lines with size. Paths with a tab, newline or carriage return
+# are skipped: the protocol is line based and a cut path could point elsewhere.
+sized() { # [yes|no] — recommended
+  local p kb use
+  while IFS= read -r -d '' p; do
+    case "$p" in *$'\n'*|*$'\t'*|*$'\r'*) continue ;; esac
+    printf '%s\0' "$p"
+  done | xargs -0 du -sk 2>/dev/null | while IFS=$'\t' read -r kb p; do
+    use=""; in_use "$p" && use=$BLOCKED_NAME
+    printf 'item\t%s\t%s\t%s\t%s\n' "$kb" "${1:-$RECOMMENDED}" "$p" "$use"
+  done
+}
+
+# Item run by run_cmd. Size 0 means there is nothing to do.
+item_cmd() { # [kB]
+  [ "${1:-}" = 0 ] && return 0
+  local use=""; in_use @ && use=$BLOCKED_NAME
+  printf 'item\t%s\t%s\t@\t%s\n' "${1:--}" "$RECOMMENDED" "$use"
+}
+
+# Chrome's copies of itself in the per-user /var/folders/…/X (see tasks/chrome_clones.sh); empty if unknown.
+CHROME_CLONES=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)
+case "$CHROME_CLONES" in
+  /var/folders/?*/T/) CHROME_CLONES="${CHROME_CLONES%/T/}/X/com.google.Chrome.code_sign_clone" ;;
+  *) CHROME_CLONES="" ;;
+esac
+
+# Physical paths (symlinks resolved) of the places safe_rm may delete in.
+HOME_REAL=$(cd -P -- "$HOME" 2>/dev/null && pwd -P)
+CLONES_REAL=""; [ -n "$CHROME_CLONES" ] && CLONES_REAL=$(cd -P -- "$CHROME_CLONES" 2>/dev/null && pwd -P)
+
+# The only way to delete. Deletes only items at least two levels below $HOME or Chrome copies, never a
+# symlink. The parent folder is resolved too: a symlinked folder on the way (e.g. ~/.cache pointing to
+# another disk) would otherwise lead the deletion outside $HOME.
+safe_rm() {
+  local parent
+  case "$1" in
+    */../*|*/..) echo "refused: $1"; return 1 ;;
+    "$HOME"/?*/?*) ;;
+    "$CHROME_CLONES"/code_sign_clone.?*) [ -n "$CHROME_CLONES" ] || { echo "refused: $1"; return 1; } ;;
+    *) echo "refused (outside \$HOME): '$1'"; return 1 ;;
+  esac
+  if [ -L "$1" ]; then echo "refused (symlink): $1"; return 1; fi
+  [ -e "$1" ] || return 0
+  parent=$(cd -P -- "${1%/*}" 2>/dev/null && pwd -P) || { echo "refused (cannot resolve the folder): $1"; return 1; }
+  case "$parent/" in
+    "$HOME_REAL"/?*/) [ -n "$HOME_REAL" ] || { echo "refused: $1"; return 1; } ;;
+    "$CLONES_REAL"/) [ -n "$CLONES_REAL" ] || { echo "refused: $1"; return 1; } ;;
+    *) echo "refused (a symlinked folder leads outside \$HOME, to $parent): $1"; return 1 ;;
+  esac
+  rm -rf -- "$1"
+}
+
+# For run_cmd: runs a command as root if sudo needs no password (sudo -n), else prints the command for the
+# user to run in a terminal and fails. cleansh never asks for a password.
+needs_sudo() { # <warning> <command>...
+  local warning=$1; shift
+  sudo -n "$@" 2>/dev/null && return 0
+  printf 'sudo\t%s\t%s\n' "sudo $*" "$warning" >&3
+  echo "needs sudo: run it yourself (see the report)"
+  return 1
+}
+
+# Move to the Trash via Finder (can be undone with Put Back).
+to_trash() {
+  osascript -e 'on run argv' \
+    -e 'tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)' \
+    -e 'end run' "$1" >/dev/null
+}
+
+# True if one of the processes uses over 80 % CPU (ps reports a moving average).
+hot() { # <process>...
+  local p list; list=$(ps -Aceo pcpu=,comm= 2>/dev/null | awk '$1 > 80 {sub(/^ *[0-9.]+ +/, ""); print}')
+  for p in "$@"; do printf '%s\n' "$list" | grep -qx "$p" && return 0; done
+  return 1
+}
+
+declare -F run_item >/dev/null || run_item() { if [ "$1" = @ ]; then run_cmd; else safe_rm "$1"; fi; }
+
+# ---------- protocol ----------
+
+case "${1:-}" in
+  meta)
+    printf '%s\t%s\n' title "$TITLE" section "$SECTION" recommended "$RECOMMENDED" riskNote "$RISK_NOTE" \
+      command "$COMMAND" os "$OS" blockedName "$BLOCKED_NAME" timeout "$TIMEOUT"
+    ;;
+  scan)
+    list_open_files
+    scan || :
+    ;;
+  run)
+    exec 3>&1 # needs_sudo reports through fd 3; stdout of run_item is captured
+    while IFS= read -r -d '' id; do
+      list_open_files
+      if in_use "$id"; then printf 'err\t%s\tin use by %s\n' "$id" "$BLOCKED_NAME"; continue; fi
+      printf 'start\t%s\n' "$id"
+      # stdin carries the item ids: a command reading it would take them and stall the run
+      out=$(run_item "$id" 2>&1 </dev/null); rc=$?
+      # On failure the last output line goes to err, the rest to log.
+      [ $rc -ne 0 ] && log=$(printf '%s\n' "$out" | sed '$d') || log=$out
+      [ -n "$log" ] && printf '%s\n' "$log" | awk '{print "log\t" $0}'
+      if [ $rc -eq 0 ]; then printf 'ok\t%s\n' "$id"; else printf 'err\t%s\t%s\n' "$id" "$(printf '%s' "${out:-exit code $rc}" | tail -1)"; fi
+    done
+    ;;
+  *) echo "usage: $0 meta|scan|run" >&2; exit 2 ;;
+esac
