@@ -1,11 +1,50 @@
 {
   "name": "tmpura",
+  "version": "0.1.0",
+  "description": "Regular cleanup and maintenance for macOS: a terminal dashboard and a headless mode for cron",
+  "keywords": [
+    "cleanup",
+    "disk-space",
+    "cache",
+    "macos",
+    "cli",
+    "tui",
+    "dashboard",
+    "cron"
+  ],
+  "license": "MIT",
+  "author": "Tomas Gluchman",
+  "homepage": "https://github.com/tomasgluchman/tmpura#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tomasgluchman/tmpura.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tomasgluchman/tmpura/issues"
+  },
   "type": "module",
+  "bin": {
+    "tmpura": "dist/main.js"
+  },
+  "files": [
+    "dist",
+    "lib",
+    "tasks",
+    "TASKS.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
   "scripts": {
     "build": "tsc -p .",
     "dev": "tsx src/main.tsx",
     "typecheck": "tsc --noEmit -p .",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run typecheck"
   },
   "dependencies": {
     "ink": "^8.0.0",
@@ -16,19 +55,5 @@
     "@types/react": "^19.3.3",
     "typescript": "^7.0.2",
     "tsx": "^4.23.15"
-  },
-  "version": "0.1.0",
-  "description": "Regular cleanup and maintenance for macOS: a terminal dashboard and a headless mode for cron",
-  "bin": {
-    "tmpura": "dist/main.js"
-  },
-  "files": [
-    "dist",
-    "lib",
-    "tasks",
-    "README.md"
-  ],
-  "engines": {
-    "node": ">=22"
   }
 }
