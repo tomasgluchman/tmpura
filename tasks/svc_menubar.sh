@@ -5,4 +5,4 @@ RISK_NOTE="the menu bar blinks"
 COMMAND="killall SystemUIServer ControlCenter"
 scan() { hot SystemUIServer ControlCenter && item_cmd; }
 run_cmd() { killall SystemUIServer ControlCenter; }
-. "${CLEANSH_LIB:-${0%/*}/../lib}/task.sh"
+. "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"

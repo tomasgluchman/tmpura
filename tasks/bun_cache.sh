@@ -5,4 +5,4 @@ RISK_NOTE="packages are downloaded again on next install"
 COMMAND="bun pm cache rm"
 scan() { command -v bun >/dev/null && item_cmd "$(dir_kb "$HOME/.bun/install/cache")"; }
 run_cmd() { bun pm cache rm; }
-. "${CLEANSH_LIB:-${0%/*}/../lib}/task.sh"
+. "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"

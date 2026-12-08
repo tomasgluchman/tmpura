@@ -1,5 +1,5 @@
 {
-  "name": "cleansh",
+  "name": "tmpura",
   "type": "module",
   "scripts": {
     "build": "tsc -p .",
@@ -20,7 +20,7 @@
   "version": "0.1.0",
   "description": "Regular cleanup and maintenance for macOS: a terminal dashboard and a headless mode for cron",
   "bin": {
-    "cleansh": "dist/main.js"
+    "tmpura": "dist/main.js"
   },
   "files": [
     "dist",

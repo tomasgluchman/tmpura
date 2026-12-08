@@ -9,4 +9,4 @@ scan() {
   option_cmd modcache "also downloaded modules (go clean -modcache; downloaded again on the next build)" "$(dir_kb "$(go env GOMODCACHE)")"
 }
 run_cmd() { if [ "${1:-}" = modcache ]; then go clean -modcache; else go clean -cache; fi; }
-. "${CLEANSH_LIB:-${0%/*}/../lib}/task.sh"
+. "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"

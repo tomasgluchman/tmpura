@@ -326,7 +326,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 	);
 	const header = (
 		<Box height={1} flexShrink={0}>
-			<Text bold color="cyan">cleansh </Text>
+			<Text bold color="cyan">tmpura </Text>
 			{tabLabel('cleanup', 'Cleanup')}
 			<Text> </Text>
 			{tabLabel('analysis', `Analysis${engine.analyzing ? ` ${spin}` : ''}`)}

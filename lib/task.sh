@@ -1,4 +1,4 @@
-# lib/task.sh — shared base for task scripts (tasks/*.sh and ~/.config/cleansh/tasks/*.sh).
+# lib/task.sh — shared base for task scripts (tasks/*.sh and ~/.config/tmpura/tasks/*.sh).
 #
 # A task sets these variables and functions, then sources this file:
 #   TITLE         display name
@@ -46,7 +46,7 @@ list_open_files() {
   OPEN_LIST=""
   [ $rc -eq 1 ] && return 0
   if [ -z "$OPEN_FILE" ]; then
-    OPEN_FILE=$(mktemp "${TMPDIR:-/tmp}/cleansh.XXXXXX") || exit 1
+    OPEN_FILE=$(mktemp "${TMPDIR:-/tmp}/tmpura.XXXXXX") || exit 1
     trap 'rm -f "$OPEN_FILE"' EXIT
   fi
   OPEN_LIST=$OPEN_FILE
@@ -124,7 +124,7 @@ safe_rm() {
 }
 
 # For run_cmd: runs a command as root if sudo needs no password (sudo -n), else prints the command for the
-# user to run in a terminal and fails. cleansh never asks for a password.
+# user to run in a terminal and fails. tmpura never asks for a password.
 needs_sudo() { # <warning> <command>...
   local warning=$1; shift
   sudo -n "$@" 2>/dev/null && return 0

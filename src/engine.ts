@@ -59,10 +59,10 @@ export interface Block {
 
 const ROOT = join(import.meta.dirname, '..');
 const LIB = join(ROOT, 'lib');
-const CONFIG = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'cleansh');
+const CONFIG = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'tmpura');
 const SCAN_TIMEOUT = 120;
 const SCAN_CONCURRENCY = 4;
-const LOG_DIR = process.platform === 'darwin' ? join(homedir(), 'Library/Logs/cleansh') : join(CONFIG, 'logs');
+const LOG_DIR = process.platform === 'darwin' ? join(homedir(), 'Library/Logs/tmpura') : join(CONFIG, 'logs');
 
 export const freeKb = () => {
 	const s = statfsSync(homedir());
@@ -84,11 +84,11 @@ export const humanKb = (kb: number | null) => {
 // Task variables (lib/task.sh) must come from the task file only: an exported RECOMMENDED=yes would mark
 // any task recommended, and Windows sets OS for every process.
 const TASK_VARS = ['TITLE', 'SECTION', 'RECOMMENDED', 'RISK_NOTE', 'COMMAND', 'OS', 'BLOCKED_BY', 'BLOCKED_NAME', 'TIMEOUT'];
-const scriptEnv = Object.fromEntries(Object.entries({...process.env, CLEANSH_LIB: LIB}).filter(([k]) => !TASK_VARS.includes(k)));
+const scriptEnv = Object.fromEntries(Object.entries({...process.env, TMPURA_LIB: LIB}).filter(([k]) => !TASK_VARS.includes(k)));
 const KILL_GRACE_MS = 5000;
 const live = new Set<number>(); // process groups of running scripts
 
-/** Ends every running script (on exit: they run in their own process groups and would outlive cleansh). */
+/** Ends every running script (on exit: they run in their own process groups and would outlive tmpura). */
 export function killScripts() {
 	for (const pid of live) {
 		try {
@@ -226,7 +226,7 @@ export class Engine {
 		this.onChange();
 	}
 
-	/** Built-in tasks plus the user's own from ~/.config/cleansh/tasks; a user task replaces a built-in one of the same name. */
+	/** Built-in tasks plus the user's own from ~/.config/tmpura/tasks; a user task replaces a built-in one of the same name. */
 	async load() {
 		const files = new Map<string, string>();
 		for (const dir of [join(ROOT, 'tasks'), join(CONFIG, 'tasks')]) {
@@ -452,14 +452,14 @@ export class Engine {
 		const failed = selected.filter(i => i.status === 'err');
 		const skipped = selected.filter(i => i.status === 'pending');
 		const lines = [
-			'cleansh cleanup report',
-			'======================',
+			'tmpura cleanup report',
+			'=====================',
 			`Started:     ${stamp(started)}`,
 			`Finished:    ${stamp(new Date())}`,
 			`User:        ${user.username} (uid ${user.uid})`,
 			`Host:        ${hostname()}`,
 			`System:      ${os}, ${arch()}, ${cpus()[0]?.model ?? '?'}, ${Math.round(totalmem() / 2 ** 30)} GB RAM`,
-			`cleansh:     ${version}, ${mode}${this.dryRun ? ', dry run (nothing deleted)' : ''}`,
+			`tmpura:      ${version}, ${mode}${this.dryRun ? ', dry run (nothing deleted)' : ''}`,
 			`Command:     ${process.argv.slice(1).join(' ')}`,
 			'',
 			'Summary',
@@ -478,7 +478,7 @@ export class Engine {
 				'',
 				'Needs sudo: run these yourself in a terminal',
 				'--------------------------------------------',
-				'cleansh does not ask for passwords. sudo runs the command as root: read it before you run it.',
+				'tmpura does not ask for passwords. sudo runs the command as root: read it before you run it.',
 				...this.sudo.flatMap(x => ['', `# ${x.task}`, `# Warning: ${x.warning}`, x.command]),
 			] : []),
 			'',
@@ -489,7 +489,7 @@ export class Engine {
 		];
 		const dir = join(LOG_DIR, 'reports');
 		mkdirSync(dir, {recursive: true});
-		const base = join(dir, `cleansh-${stamp(started).replaceAll(/[-: ]/g, '').replace(/^(\d{8})/, '$1-')}`);
+		const base = join(dir, `tmpura-${stamp(started).replaceAll(/[-: ]/g, '').replace(/^(\d{8})/, '$1-')}`);
 		// 'wx' fails if the file exists: two runs started in the same second get -2, -3, …
 		for (let n = 1; ; n++) {
 			const file = n === 1 ? `${base}.txt` : `${base}-${n}.txt`;

@@ -1,4 +1,4 @@
-# cleansh
+# tmpura
 
 Regular cleanup and maintenance for macOS. A full-screen terminal dashboard shows what can be cleaned,
 how big it is and how risky, and lets you pick items one by one. A headless mode runs the same cleanup
@@ -9,27 +9,27 @@ from cron or launchd.
 Requires Node.js 22+ and macOS (Linux and Windows: see [Platforms](#platforms)).
 
 ```sh
-git clone <repo> cleansh && cd cleansh
+git clone <repo> tmpura && cd tmpura
 npm install          # also builds dist/
-npm link             # puts `cleansh` on PATH
+npm link             # puts `tmpura` on PATH
 ```
 
-From npm, once published: `npm install -g cleansh`.
+From npm, once published: `npm install -g tmpura`.
 
 ## Use
 
 ```sh
-cleansh                       # dashboard
-cleansh --dry-run             # dashboard, deletes nothing
-cleansh --headless            # no UI: cleans recommended items, prints a report
-cleansh --headless --level all --dry-run
+tmpura                       # dashboard
+tmpura --dry-run             # dashboard, deletes nothing
+tmpura --headless            # no UI: cleans recommended items, prints a report
+tmpura --headless --level all --dry-run
 ```
 
 `--level` selects what headless mode cleans: `none` (report only), `recommended` (default) or `all`.
-Without a terminal (cron, launchd, a pipe) cleansh always runs headless. The exit code is 1 when an item
+Without a terminal (cron, launchd, a pipe) tmpura always runs headless. The exit code is 1 when an item
 or a scan failed, 130 when interrupted. The first Ctrl+C (or SIGTERM) finishes the current item and writes
 the report; a second one quits at once.
-Log: `~/Library/Logs/cleansh/YYYY-MM-DD.log`.
+Log: `~/Library/Logs/tmpura/YYYY-MM-DD.log`.
 
 ### Dashboard
 
@@ -51,7 +51,7 @@ Two tabs, switched with **Tab**:
   - In the item list: `space` or `x` select, `Ctrl+A` / `Ctrl+R` / `Ctrl+N` apply to the shown
     items, `s` sort (size, name, created), `f` minimum size, `d` created more than N days ago,
     `/` filter by name, `Esc` back
-- **Analysis**: findings cleansh does not act on: disk and memory bars, processes, updates,
+- **Analysis**: findings tmpura does not act on: disk and memory bars, processes, updates,
   background items, developer leftovers, large folders and files. `↑↓` move, `Enter` copies the
   command, path or `kill <pid>`, `r` refresh.
 
@@ -66,18 +66,18 @@ expected size, the measured free space before and after, the time, and where the
 with `OK` (back to the list) and `Open report` (opens it in the default app); `←→` choose, `Enter`
 presses.
 
-If clearly less space was freed than expected, cleansh says why in the log, the panel and the
+If clearly less space was freed than expected, tmpura says why in the log, the panel and the
 report. Most often it is Time Machine local snapshots: they still hold deleted files, so the space
 returns only when they expire (within 24 h) or after the task "Time Machine: thin local snapshots".
 Growing swap and other apps writing to the disk also hide freed space.
 
-Every run, headless ones included, saves a text report to `~/Library/Logs/cleansh/reports/`: date,
+Every run, headless ones included, saves a text report to `~/Library/Logs/tmpura/reports/`: date,
 user, host, system, mode, a summary (selected, cleaned, failed, skipped, free space before and
 after), failures, commands that need sudo, and the full log.
 
 ### Commands that need root
 
-cleansh never asks for a password. A task that needs root (restarting audio or Bluetooth) runs its
+tmpura never asks for a password. A task that needs root (restarting audio or Bluetooth) runs its
 command only if `sudo` works without one; otherwise the item fails and the report lists the command
 with a warning, for you to run in a terminal.
 
@@ -98,14 +98,14 @@ variables are documented in [`lib/task.sh`](lib/task.sh). Example:
 TITLE="Logs older than 30 days (~/Library/Logs)"
 OS=darwin; RECOMMENDED=yes
 scan() { find "$HOME/Library/Logs" -type f -mtime +30 -print0 2>/dev/null | sized; }
-. "${CLEANSH_LIB:-${0%/*}/../lib}/task.sh"
+. "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"
 ```
 
 A task can offer an option, an extra command that is never recommended:
 `option_cmd <name> "<label>" [kB]` in `scan`, and `run_cmd` gets `<name>` as `$1` (see
 [`tasks/brew_cleanup.sh`](tasks/brew_cleanup.sh)).
 
-Your own tasks go to `~/.config/cleansh/tasks/*.sh` and use `. "$CLEANSH_LIB/task.sh"` on the last
+Your own tasks go to `~/.config/tmpura/tasks/*.sh` and use `. "$TMPURA_LIB/task.sh"` on the last
 line. A task there replaces a built-in task of the same file name.
 
 Deletion goes only through `safe_rm`: paths at least two levels below `$HOME`, no symlinks, no `..`,
@@ -130,7 +130,7 @@ others; the analysis script is chosen per platform (`lib/analyze-<platform>.sh`)
 ```sh
 npm run dev -- --dry-run      # run from source (tsx)
 npm run typecheck
-npm run build                 # dist/, used by the `cleansh` bin
+npm run build                 # dist/, used by the `tmpura` bin
 ```
 
 `src/engine.ts` loads, scans and runs tasks; `src/dashboard.tsx` is the Ink UI; `src/headless.ts`

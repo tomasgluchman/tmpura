@@ -5,4 +5,4 @@ RISK_NOTE="interrupts all sound, calls included, for a few seconds; needs root: 
 COMMAND="sudo killall coreaudiod"
 scan() { hot coreaudiod && item_cmd; }
 run_cmd() { needs_sudo "all sound, calls included, cuts out for a few seconds" killall coreaudiod; }
-. "${CLEANSH_LIB:-${0%/*}/../lib}/task.sh"
+. "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"

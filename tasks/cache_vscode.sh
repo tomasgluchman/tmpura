@@ -6,4 +6,4 @@ scan() {
   { children "$HOME/Library/Application Support/Code/Cache"
     children "$HOME/Library/Application Support/Code/CachedData"; } | sized
 }
-. "${CLEANSH_LIB:-${0%/*}/../lib}/task.sh"
+. "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"

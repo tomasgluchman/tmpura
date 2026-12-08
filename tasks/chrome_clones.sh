@@ -20,4 +20,4 @@ run_item() {
   if lsof +D "$1" >/dev/null 2>&1; then echo "in use by Chrome"; return 1; fi
   safe_rm "$1"
 }
-. "${CLEANSH_LIB:-${0%/*}/../lib}/task.sh"
+. "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"

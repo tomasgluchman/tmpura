@@ -9,4 +9,4 @@ scan() {
   note "$n local snapshots"; item_cmd
 }
 run_cmd() { tmutil thinlocalsnapshots / 20000000000 4; }
-. "${CLEANSH_LIB:-${0%/*}/../lib}/task.sh"
+. "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"

@@ -16,4 +16,4 @@ run_cmd() {
   done
   return $rc
 }
-. "${CLEANSH_LIB:-${0%/*}/../lib}/task.sh"
+. "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"

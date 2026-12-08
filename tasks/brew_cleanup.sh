@@ -21,4 +21,4 @@ run_cmd() {
     *) brew cleanup --prune=30 ;;
   esac
 }
-. "${CLEANSH_LIB:-${0%/*}/../lib}/task.sh"
+. "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"

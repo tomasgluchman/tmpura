@@ -1,5 +1,5 @@
 #!/bin/bash
-# lib/analyze-darwin.sh — findings cleansh does not act on itself; the user decides.
+# lib/analyze-darwin.sh — findings tmpura does not act on itself; the user decides.
 #
 # Output, tab-separated lines; a block starts with "block", the other lines belong to it:
 #   block\t<warn|info>\t<title>

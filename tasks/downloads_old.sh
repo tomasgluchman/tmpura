@@ -7,4 +7,4 @@ scan() {
     \( -name "*.dmg" -o -name "*.pkg" -o -name "*.iso" -o -mtime +90 \) -print0 2>/dev/null | sized
 }
 run_item() { to_trash "$1"; }
-. "${CLEANSH_LIB:-${0%/*}/../lib}/task.sh"
+. "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"

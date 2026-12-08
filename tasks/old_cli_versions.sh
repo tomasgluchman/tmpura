@@ -23,4 +23,4 @@ run_item() {
   case "$(readlink "$HOME/.local/bin/$tool" 2>/dev/null)/" in *"/${1##*/}/"*) echo "now the active version"; return 1 ;; esac
   safe_rm "$1"
 }
-. "${CLEANSH_LIB:-${0%/*}/../lib}/task.sh"
+. "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// cleansh — regular cleanup and maintenance for macOS.
+// tmpura — regular cleanup and maintenance for macOS.
 //
 // Usage:
-//   cleansh                    dashboard: scan, pick items, watch progress; analysis tab
-//   cleansh --headless [--level none|recommended|all]
+//   tmpura                    dashboard: scan, pick items, watch progress; analysis tab
+//   tmpura --headless [--level none|recommended|all]
 //                              no UI (cron/launchd): cleans items up to the level (default recommended)
-//   cleansh --dry-run          deletes nothing, shows what would be done (combines with the above)
+//   tmpura --dry-run          deletes nothing, shows what would be done (combines with the above)
 //
 // Without a terminal (stdout is not a TTY) it always runs headless.
-// Log: ~/Library/Logs/cleansh/YYYY-MM-DD.log
+// Log: ~/Library/Logs/tmpura/YYYY-MM-DD.log
 
 import {render} from 'ink';
 import {parseArgs} from 'node:util';
@@ -17,7 +17,7 @@ import {Engine, killScripts, type Level, LEVELS} from './engine.ts';
 import {headless} from './headless.ts';
 
 const usage = (code: number) => {
-	console.error('usage: cleansh [--headless] [--level none|recommended|all] [--dry-run]');
+	console.error('usage: tmpura [--headless] [--level none|recommended|all] [--dry-run]');
 	process.exit(code);
 };
 

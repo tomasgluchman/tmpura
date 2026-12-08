@@ -19,4 +19,4 @@ Open findings of the code review (2026-12-08), not fixed on purpose. Not in the 
 - **Dry run trusts tasks.** `meta` and `scan` of every task run as ordinary bash (see README).
 - **sudo in the dashboard.** Root commands could run in the terminal before the dashboard starts
   (`sudo -v`), but scripts run in their own session and macOS ties sudo credentials to the terminal,
-  so cleansh only reports them.
+  so tmpura only reports them.
