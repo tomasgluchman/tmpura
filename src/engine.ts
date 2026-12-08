@@ -18,7 +18,8 @@ export type Level = 'none' | 'recommended' | 'all';
 export const LEVELS: Level[] = ['none', 'recommended', 'all'];
 
 export interface Item {
-	id: string; // path, package name or "@" (the task's command)
+	id: string; // path, package name, "@" (the task's command) or "@<name>" (an optional extra command)
+	label: string; // shown instead of the id ('' = the id or the task's command)
 	kb: number | null; // null = unknown size
 	recommended: boolean;
 	inUse: string; // name of the app that has it open, '' = free
@@ -67,6 +68,11 @@ export const freeKb = () => {
 	const s = statfsSync(homedir());
 	return Math.floor((s.bavail * s.bsize) / 1024);
 };
+
+/** An optional extra command of a task ("also: …"): never selected with its task, only on its own. */
+export const isOption = (i: Item) => i.id.startsWith('@') && i.id !== '@';
+export const itemName = (t: Task, i: Item) => i.label || (i.id === '@' ? t.command || t.title : i.id);
+export const signedKb = (kb: number) => (kb < 0 ? `−${humanKb(-kb)}` : `+${humanKb(kb)}`);
 
 export const humanKb = (kb: number | null) => {
 	if (kb === null) return '?';
@@ -154,6 +160,36 @@ const createdAt = (id: string) => {
 	}
 };
 
+const LOW_FREED_MIN_KB = 50 * 1024; // below this, a gap between expected and measured is noise
+
+/** Swap in use (macOS), null elsewhere. Swap files live on the same disk, so growing swap eats free space. */
+function swapUsedKb() {
+	if (process.platform !== 'darwin') return null;
+	const used = /used = ([\d.]+)M/.exec(spawnSync('sysctl', ['-n', 'vm.swapusage']).stdout?.toString() ?? '');
+	return used ? Math.round(Number(used[1]) * 1024) : null;
+}
+
+/** Likely reasons why deleting items freed less disk space than their size. */
+function explainLowFreed(started: Date, freed: number, swapAtRun: number | null) {
+	const why: string[] = [];
+	if (process.platform === 'darwin') {
+		const snapshots = spawnSync('tmutil', ['listlocalsnapshots', '/']).stdout?.toString().match(/com\.apple\.TimeMachine\.\d{4}-\d\d-\d\d-\d{6}/g) ?? [];
+		const newest = snapshots.map(s => s.slice(-17)).sort().at(-1);
+		if (newest) {
+			const [, y, mo, d, h, mi] = /(\d{4})-(\d\d)-(\d\d)-(\d\d)(\d\d)/.exec(newest)!;
+			if (new Date(+y, +mo - 1, +d, +h, +mi) < started)
+				why.push(`${snapshots.length} Time Machine local snapshots (newest ${h}:${mi}) still hold the deleted files: the space returns as they expire, within 24 h. To free it now, run "Time Machine: thin local snapshots".`);
+		}
+	}
+	const swapNow = swapUsedKb();
+	if (swapAtRun !== null && swapNow !== null && swapNow - swapAtRun > 100 * 1024)
+		why.push(`Swap grew by ${humanKb(swapNow - swapAtRun)} during the run; swap files take space on the same disk. Quitting memory-heavy apps shrinks it (see Analysis).`);
+	if (freed < -10 * 1024) why.push(`Free space went down by ${humanKb(-freed)} during the run: other apps (or swap) wrote more than was deleted.`);
+	if (!why.length)
+		why.push('No specific cause found: other apps may have written to the disk meanwhile, or files shared with copies (APFS clones, hard links) free less than their size. Check the free space again in a minute.');
+	return why;
+}
+
 export class Engine {
 	tasks: Task[] = [];
 	blocks: Block[] = [];
@@ -166,6 +202,9 @@ export class Engine {
 	runLog: string[] = []; // every line of the last run
 	reportFile = ''; // report of the last run
 	sudo: {task: string; command: string; warning: string}[] = []; // commands of the last run that need root
+	why: string[] = []; // reasons the last run freed less than expected
+	runStarted = 0; // ms
+	runEnded = 0;
 	log: string[] = []; // last lines, for display
 	running = false; // a run is in progress
 	private logFile: string | null;
@@ -234,10 +273,11 @@ export class Engine {
 	private async scanTask(t: Task) {
 		t.state = 'scanning';
 		this.onChange();
-		const {code, stderr, timedOut} = await runScript(t.file, ['scan'], SCAN_TIMEOUT, ([kind, kb = '', rec = '', id = '', inUse = '']) => {
+		const {code, stderr, timedOut} = await runScript(t.file, ['scan'], SCAN_TIMEOUT, ([kind, kb = '', rec = '', id = '', inUse = '', label = '']) => {
 			if (kind === 'item') {
 				t.items.push({
 					id,
+					label,
 					kb: kb === '-' ? null : Number(kb),
 					recommended: rec === 'yes',
 					inUse,
@@ -309,6 +349,9 @@ export class Engine {
 		this.freeAtRun = this.freeNow = freeKb();
 		this.runLog = [];
 		this.sudo = [];
+		this.why = [];
+		this.runStarted = started.getTime();
+		const swapAtRun = swapUsedKb();
 		this.running = true;
 		this.stopping = false;
 		this.note(`== cleanup${this.dryRun ? ' (dry run)' : ''} ==`);
@@ -322,7 +365,7 @@ export class Engine {
 				for (const i of items) {
 					if (this.stopping) break;
 					i.status = 'ok';
-					this.note(`    (dry run) ${i.id === '@' ? t.command || t.title : i.id} (${humanKb(i.kb)})`);
+					this.note(`    (dry run) ${itemName(t, i)} (${humanKb(i.kb)})`);
 				}
 			} else {
 				const byId = new Map(items.map(i => [i.id, i]));
@@ -334,19 +377,22 @@ export class Engine {
 					if (next) proc.stdin.write(`${next.id}\0`);
 					else proc.stdin.end();
 				};
+				let freeAtItem = freeKb();
 				const {timedOut} = await runScript(t.file, ['run'], t.timeout, ([kind, a = '', b = '']) => {
 					const item = byId.get(a);
-					const name = a === '@' ? t.command || t.title : a;
+					const name = item ? itemName(t, item) : a;
 					if (kind === 'log') this.note(`    ${a}`);
 					else if (kind === 'sudo') {
 						this.sudo.push({task: t.title, command: a, warning: b});
 						this.note(`    ! needs sudo, run yourself: ${a}  (${b})`);
 					}
-					else if (kind === 'start' && item) this.current = {task: t, item};
-					else if (kind === 'ok' && item) {
+					else if (kind === 'start' && item) {
+						this.current = {task: t, item};
+						freeAtItem = freeKb();
+					} else if (kind === 'ok' && item) {
 						item.status = 'ok';
 						this.freeNow = freeKb();
-						this.note(`    ✓ ${name} (${humanKb(item.kb)})`);
+						this.note(`    ✓ ${name} (expected ${humanKb(item.kb)}, free space ${signedKb(this.freeNow - freeAtItem)})`);
 						feed();
 					} else if (kind === 'err' && item) {
 						Object.assign(item, {status: 'err', error: b});
@@ -370,7 +416,18 @@ export class Engine {
 		this.current = null;
 		const skipped = selected.filter(i => i.status === 'pending').length;
 		if (this.stopping) this.note(`== stopped by the user, ${skipped} item${skipped === 1 ? '' : 's'} skipped ==`);
+		const expected = selected.filter(i => i.status === 'ok').reduce((s, i) => s + (i.kb ?? 0), 0);
+		if (!this.dryRun && expected >= LOW_FREED_MIN_KB && this.freeNow - this.freeAtRun < expected / 2) {
+			await new Promise(done => setTimeout(done, 2000)); // APFS frees space in the background
+			this.freeNow = freeKb();
+			if (this.freeNow - this.freeAtRun < expected / 2) {
+				this.why = explainLowFreed(started, this.freeNow - this.freeAtRun, swapAtRun);
+				this.note(`== freed ${signedKb(this.freeNow - this.freeAtRun)} of ~${humanKb(expected)} expected; why: ==`);
+				for (const line of this.why) this.note(`    • ${line}`);
+			}
+		}
 		this.note(`== done, free ${humanKb(this.freeNow)} (freed ${humanKb(Math.max(0, this.freeNow - this.freeAtRun))}) ==`);
+		this.runEnded = Date.now();
 		this.running = false;
 		try {
 			this.reportFile = this.writeReport(mode, started, selected);
@@ -412,9 +469,10 @@ export class Engine {
 			`Failed:      ${failed.length}`,
 			`Skipped:     ${skipped.length}${this.stopping ? ' (stopped by the user)' : ''}`,
 			`Free space:  ${humanKb(this.freeAtRun)} before, ${humanKb(this.freeNow)} after (freed ${humanKb(Math.max(0, this.freeNow - this.freeAtRun))} measured)`,
+			...(this.why.length ? ['', 'Why less space was freed than expected', '--------------------------------------', ...this.why.map(w => `- ${w}`)] : []),
 			...(failed.length ? ['', 'Failures', '--------', ...failed.map(i => {
 				const t = this.tasks.find(t => t.items.includes(i))!;
-				return `${i.id === '@' ? t.command || t.title : i.id}: ${i.error}`;
+				return `${itemName(t, i)}: ${i.error}`;
 			})] : []),
 			...(this.sudo.length ? [
 				'',

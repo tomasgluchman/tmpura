@@ -5,7 +5,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {homedir} from 'node:os';
 import type React from 'react';
 import {useEffect, useRef, useState} from 'react';
-import {type Bar, type Engine, humanKb, type Item, type Level, SECTIONS, type Task} from './engine.ts';
+import {type Bar, type Engine, humanKb, type Item, type Level, SECTIONS, type Task, isOption, itemName, signedKb} from './engine.ts';
 
 const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
 const HOME = homedir();
@@ -153,8 +153,11 @@ export function Dashboard({engine}: {engine: Engine}) {
 	}
 
 	const tasks = engine.tasks;
-	const task = tasks[cursor];
-	const runFocused = !detail && tab === 'cleanup' && cursor === tasks.length && tasks.length > 0; // the Run button below the list
+	// Main list entries: each task, then its options ("also: …") as rows of their own; one past the last is the Run button.
+	const nav: {task: Task; opt?: Item}[] = tasks.flatMap(t => [{task: t}, ...t.items.filter(isOption).map(opt => ({task: t, opt}))]);
+	const task = nav[cursor]?.task as Task;
+	const opt = detail ? undefined : nav[cursor]?.opt;
+	const runFocused = !detail && tab === 'cleanup' && cursor === nav.length && nav.length > 0; // the Run button below the list
 	const spin = SPIN[tick.current % SPIN.length];
 	const selected = engine.selected();
 	const runView = phase === 'run' || phase === 'stop' || phase === 'finished'; // the run log takes most of the screen
@@ -305,7 +308,8 @@ export function Dashboard({engine}: {engine: Engine}) {
 		if (runFocused && key.return) {
 			if (phase === 'idle' && selected.length) setPhase('confirm');
 			else say(selected.length ? 'Wait until the scan finishes' : 'Select items first');
-		} else if ((input === ' ' || input === 'x') && task) toggle(task.items);
+		} else if ((input === ' ' || input === 'x') && opt) toggle([opt]);
+		else if ((input === ' ' || input === 'x') && task) toggle(task.items.filter(i => !isOption(i)));
 		else if ((key.return || key.rightArrow) && task?.items.length) {
 			setDetail(true);
 			setItemCursor(0);
@@ -313,7 +317,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 			setMinKb(0);
 			setMinAge(0);
 			setNameFilter('');
-		} else setCursor(move(cursor, tasks.length + 1, key)); // one past the last task is the Run button
+		} else setCursor(move(cursor, nav.length + 1, key));
 	});
 
 	// ---------- header: title and tabs ----------
@@ -334,11 +338,12 @@ export function Dashboard({engine}: {engine: Engine}) {
 
 	// ---------- cleanup: task list ----------
 	const taskRow = (t: Task, n: number) => {
-		const own = t.items.filter(engine.selectable);
+		const main = t.items.filter(i => !isOption(i)); // options have rows of their own
+		const own = main.filter(engine.selectable);
 		const sel = own.filter(i => i.selected).length;
-		const inUse = t.items.filter(i => i.inUse);
+		const inUse = main.filter(i => i.inUse);
 		const box = !own.length ? (inUse.length ? '[!]' : '   ') : sel === 0 ? '[ ]' : sel === own.length ? '[x]' : '[~]';
-		const pending = t.items.filter(i => i.status === 'pending');
+		const pending = main.filter(i => i.status === 'pending');
 		const done = t.items.filter(i => i.status === 'ok').length;
 		const errs = t.items.filter(i => i.status === 'err').length;
 		const status =
@@ -346,10 +351,10 @@ export function Dashboard({engine}: {engine: Engine}) {
 			: t.state === 'scanning' ? <Text color="cyan">{spin} scanning</Text>
 			: t.state === 'empty' ? <Text dimColor>nothing</Text>
 			: t.state === 'error' ? <Text color="red">error</Text>
-			: t.state === 'running' ? <Text color="cyan">{spin} {done + errs}/{done + errs + own.filter(i => i.selected).length}</Text>
+			: t.state === 'running' ? <Text color="cyan">{spin} {done + errs}/{done + errs + t.items.filter(i => i.selected && engine.selectable(i)).length}</Text>
 			: errs ? <Text color="red">✗ {errs} · ✓ {done}</Text>
 			: t.state === 'done' ? <Text color="green">✓ {done}</Text>
-			: inUse.length === t.items.length ? <Text color="yellow">in use: {inUse[0].inUse}</Text>
+			: inUse.length && inUse.length === main.length ? <Text color="yellow">in use: {inUse[0].inUse}</Text>
 			: inUse.length ? <Text color="yellow">{countItems(pending.length)}, {inUse.length} in use</Text>
 			: <Text dimColor>{countItems(pending.length)}</Text>;
 		const active = n === cursor;
@@ -362,20 +367,43 @@ export function Dashboard({engine}: {engine: Engine}) {
 				<Box flexGrow={1} flexShrink={1}>
 					<Text bold={active} dimColor={t.state === 'empty'} wrap="truncate-end">{t.title}</Text>
 				</Box>
-				<Box width={13} flexShrink={0} justifyContent="flex-end">{t.items.length ? tag(t.items) : <Text> </Text>}</Box>
+				<Box width={13} flexShrink={0} justifyContent="flex-end">{main.length ? tag(main) : <Text> </Text>}</Box>
 				<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{pending.length ? humanKb(sumKb(pending)) : ''}</Text></Box>
 				<Box width={24} flexShrink={0} justifyContent="flex-end">{status}</Box>
 			</Box>
 		);
 	};
 
-	const listRows: ({header: string} | {spacer: string} | {t: Task; n: number})[] = [];
-	tasks.forEach((t, n) => {
-		if (n > 0 && t.section !== tasks[n - 1].section) listRows.push({spacer: t.section});
-		if (n === 0 || t.section !== tasks[n - 1].section) listRows.push({header: SECTIONS[t.section]});
-		listRows.push({t, n});
+	const optRow = (t: Task, o: Item, n: number) => {
+		const active = n === cursor;
+		return (
+			<Box key={`${t.id}${o.id}`}>
+				<Box width={6} flexShrink={0}>
+					<Text color="cyan">{active ? '›' : ' '}</Text>
+				</Box>
+				<Box flexGrow={1} flexShrink={1}>
+					<Text bold={active} dimColor={!active && !o.selected} wrap="truncate-end">
+						<Text dimColor>└ </Text>
+						<Text color={o.inUse ? 'yellow' : undefined}>{o.inUse ? '[!]' : !engine.selectable(o) ? '   ' : o.selected ? '[x]' : '[ ]'}</Text> {o.label || o.id}
+					</Text>
+				</Box>
+				<Box width={13} flexShrink={0} justifyContent="flex-end">{tag([o])}</Box>
+				<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{o.status === 'pending' && o.kb !== null ? humanKb(o.kb) : ''}</Text></Box>
+				<Box width={24} flexShrink={0} justifyContent="flex-end">
+					{o.status === 'ok' ? <Text color="green">✓</Text> : o.status === 'err' ? <Text color="red">✗ {o.error}</Text> : <Text dimColor>option</Text>}
+				</Box>
+			</Box>
+		);
+	};
+
+	const listRows: ({header: string} | {spacer: string} | {t: Task; n: number; o?: Item})[] = [];
+	nav.forEach(({task: t, opt: o}, n) => {
+		const k = tasks.indexOf(t);
+		if (!o && k > 0 && t.section !== tasks[k - 1].section) listRows.push({spacer: t.section});
+		if (!o && (k === 0 || t.section !== tasks[k - 1].section)) listRows.push({header: SECTIONS[t.section]});
+		listRows.push({t, n, o});
 	});
-	const shownTask = runView && engine.current ? tasks.indexOf(engine.current.task) : Math.min(cursor, tasks.length - 1);
+	const shownTask = runView && engine.current ? nav.findIndex(e => e.task === engine.current!.task && !e.opt) : Math.min(cursor, nav.length - 1);
 	const listTop = windowStart(listRows.findIndex(r => 'n' in r && r.n === shownTask), listRows.length, listHeight);
 
 	const taskList = (
@@ -383,7 +411,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 			{listRows.slice(listTop, listTop + listHeight).map(r =>
 				'header' in r ? <Text key={r.header} bold color="cyan">{r.header}</Text>
 				: 'spacer' in r ? <Text key={`gap-${r.spacer}`}> </Text>
-				: taskRow(r.t, r.n),
+				: r.o ? optRow(r.t, r.o, r.n) : taskRow(r.t, r.n),
 			)}
 		</Box>
 	);
@@ -417,7 +445,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 							<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{humanKb(i.kb)}</Text></Box>
 							<Box width={12} flexShrink={0} justifyContent="flex-end"><Text dimColor>{date(i.created)}</Text></Box>
 							<Box flexGrow={1} flexShrink={1} marginLeft={2}>
-								<Text bold={n === itemCursor} wrap="truncate-start">{i.id === '@' ? task.command || task.title : tilde(i.id)}</Text>
+								<Text bold={n === itemCursor} wrap="truncate-start">{i.id.startsWith('@') ? itemName(task, i) : tilde(i.id)}</Text>
 							</Box>
 							<Box width={3} flexShrink={0} justifyContent="flex-end">
 								{i.status === 'ok' ? <Text color="green">✓</Text> : i.status === 'err' ? <Text color="red">✗</Text> : <Text> </Text>}
@@ -461,11 +489,22 @@ export function Dashboard({engine}: {engine: Engine}) {
 	const freed = Math.max(0, engine.freeNow - engine.freeAtRun);
 	const now = engine.current;
 	// The log area: panel minus border, three status lines, the log's top rule and, when finished, the buttons.
-	const logHeight = Math.max(1, infoHeight - 2 - 3 - 1 - (phase === 'finished' ? 6 + (engine.sudo.length ? 1 : 0) : 0));
+	// Finished: the title line only, and the result panel (border, stats and a blank line, report line, sudo line, buttons).
+	const finishedPanel = 2 + 4 + (engine.why.length ? 2 : 0) + 1 + 1 + (engine.sudo.length ? 1 : 0) + 3;
+	const logHeight = Math.max(1, infoHeight - 2 - 1 - (phase === 'finished' ? 1 + finishedPanel : 3));
 	const maxScroll = Math.max(0, engine.runLog.length - logHeight);
 	const scroll = Math.min(logScroll, maxScroll);
 	const count = (status: Item['status']) => runItems.current.filter(i => i.status === status).length;
 	const doneColor = count('err') || count('pending') ? 'yellow' : 'green';
+	const measured = engine.freeNow - engine.freeAtRun;
+	const secs = Math.round((engine.runEnded - engine.runStarted) / 1000);
+	const duration = secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`;
+	const stat = (label: string, value: React.ReactNode, lines = 1) => (
+		<Box height={lines} overflow="hidden">
+			<Box width={10} flexShrink={0}><Text dimColor>{label}</Text></Box>
+			<Box flexShrink={1}><Text wrap={lines > 1 ? 'wrap' : 'truncate-end'}>{value}</Text></Box>
+		</Box>
+	);
 	const actionButton = (id: typeof button, label: string) => (
 		<Box borderStyle={button === id ? 'bold' : 'round'} borderColor={button === id ? doneColor : 'gray'}>
 			<Text bold={button === id} inverse={button === id} color={button === id ? doneColor : undefined}>{label}</Text>
@@ -486,13 +525,17 @@ export function Dashboard({engine}: {engine: Engine}) {
 				</Box>
 				<Text dimColor>{scroll ? ` ↑ ${scroll} lines up · ↓ to follow` : ' following the log · ↑↓ scroll'}</Text>
 			</Box>
-			<Text wrap="truncate-start" dimColor>
-				{phase !== 'finished' && now?.item ? `now: ${now.item.id === '@' ? now.task.command || now.task.title : tilde(now.item.id)} (${humanKb(now.item.kb)})` : ' '}
-			</Text>
-			<Text wrap="truncate-end">
-				freed <Text bold color="green">{humanKb(freed)}</Text> measured · <Text bold>{humanKb(kbOf(runItems.current.filter(i => i.status === 'ok')))}</Text> expected so far · {humanKb(kbOf(runItems.current))} expected in total
-				<Text dimColor> (measured = change of free disk space; Trash moves and APFS free space later)</Text>
-			</Text>
+			{phase === 'finished' ? null : (
+				<>
+					<Text wrap="truncate-start" dimColor>
+						{now?.item ? `now: ${now.item.id.startsWith('@') ? itemName(now.task, now.item) : tilde(now.item.id)} (${humanKb(now.item.kb)})` : ' '}
+					</Text>
+					<Text wrap="truncate-end">
+						freed <Text bold color="green">{humanKb(freed)}</Text> measured · <Text bold>{humanKb(kbOf(runItems.current.filter(i => i.status === 'ok')))}</Text> expected so far · {humanKb(kbOf(runItems.current))} expected in total
+						<Text dimColor> (measured = change of free disk space; Trash moves and APFS free space later)</Text>
+					</Text>
+				</>
+			)}
 			<Box flexDirection="column" height={logHeight + 1} flexShrink={0} borderStyle="single" borderLeft={false} borderRight={false} borderBottom={false} borderColor="gray">
 				{logLines.map((l, n) => (
 					<Text key={n} wrap="truncate-end" color={l.includes('!') ? 'red' : l.startsWith('→') || l.startsWith('==') ? 'cyan' : undefined} bold={l.startsWith('→')}>{l.replaceAll(HOME, '~')}</Text>
@@ -500,6 +543,13 @@ export function Dashboard({engine}: {engine: Engine}) {
 			</Box>
 			{phase === 'finished' ? (
 				<Box flexDirection="column" alignItems="center" flexShrink={0} borderStyle="double" borderColor={doneColor}>
+					<Box flexDirection="column" width={Math.min(110, columns - 10)} marginBottom={1}>
+						{stat('Items', <>{countItems(runItems.current.length)} selected · <Text color="green">{count('ok')} {engine.dryRun ? 'would be cleaned' : 'cleaned'}</Text>{count('err') ? <Text color="red"> · {count('err')} failed</Text> : ''}{count('pending') ? <Text color="yellow"> · {count('pending')} skipped</Text> : ''}</>)}
+						{stat('Expected', <><Text bold>~{humanKb(kbOf(runItems.current.filter(i => i.status === 'ok')))}</Text> from the {engine.dryRun ? 'items that would be cleaned' : 'cleaned items'}<Text dimColor> (sizes from the scan; ~{humanKb(kbOf(runItems.current))} selected in total)</Text></>)}
+						{stat('Freed', engine.dryRun ? <Text dimColor>nothing: dry run</Text> : <><Text bold color={measured >= 0.5 * kbOf(runItems.current.filter(i => i.status === 'ok')) ? 'green' : 'yellow'}>{signedKb(measured)}</Text> free space measured<Text dimColor> ({humanKb(engine.freeAtRun)} → {humanKb(engine.freeNow)})</Text></>)}
+						{engine.why.length ? stat('Why less', <Text color="yellow">{engine.why[0]}</Text>, 2) : null}
+						{stat('Time', `${duration}${engine.why.length > 1 ? ` · ${engine.why.length - 1} more reason${engine.why.length > 2 ? 's' : ''} in the log and report` : ''}`)}
+					</Box>
 					{engine.reportFile
 						? <Text wrap="truncate-start">The report is saved in <Text bold>{tilde(engine.reportFile)}</Text></Text>
 						: <Text color="red">The report could not be saved (see the log)</Text>}
@@ -514,7 +564,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		</>
 	) : detail && item ? (
 		<>
-			<Text bold wrap="truncate-start">{item.id === '@' ? task.command : tilde(item.id)}</Text>
+			<Text bold wrap="truncate-start">{item.id.startsWith('@') ? itemName(task, item) : tilde(item.id)}</Text>
 			{item.inUse ? <Text color="yellow">in use by {item.inUse}: quit it to clean this item</Text> : null}
 			{item.error ? <Text color="red" wrap="truncate-end">error: {item.error}</Text> : null}
 			{task.riskNote ? <Text color="yellow" wrap="truncate-end">risk: {task.riskNote}</Text> : null}
@@ -524,6 +574,12 @@ export function Dashboard({engine}: {engine: Engine}) {
 			<Text bold>Run the cleanup</Text>
 			<Text wrap="truncate-end">{selected.length ? `${countItems(selected.length)} in ${tasksOf(selected).length} tasks, ~${humanKb(kbOf(selected))}` : 'Nothing selected yet'}</Text>
 			<Text dimColor wrap="truncate-end">Enter opens the confirmation · Ctrl+E runs from anywhere</Text>
+		</>
+	) : opt ? (
+		<>
+			<Text bold wrap="truncate-end">{opt.label || opt.id} <Text dimColor>· option of {task.title}</Text></Text>
+			{task.riskNote ? <Text color="yellow" wrap="truncate-end">risk: {task.riskNote}</Text> : null}
+			<Text dimColor wrap="truncate-end">Options run only when you select them (space); Ctrl+R never selects them, Ctrl+A does.</Text>
 		</>
 	) : task ? (
 		<>

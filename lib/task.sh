@@ -10,14 +10,14 @@
 #   BLOCKED_BY    `pgrep -f` pattern of an app; items it has open are never touched (optional)
 #   BLOCKED_NAME  display name of that app
 #   TIMEOUT       run time limit in seconds (default 900)
-#   scan()        prints items with `sized` or `item_cmd`
-#   run_cmd()     runs the command behind item "@" (tasks using item_cmd)
-#   run_item()    handles one item (default: "@" → run_cmd, otherwise safe_rm)
+#   scan()        prints items with `sized`, `item_cmd` or `option_cmd`
+#   run_cmd()     runs the command behind item "@" (item_cmd), or "@<name>" with <name> as $1 (option_cmd)
+#   run_item()    handles one item (default: "@…" → run_cmd, otherwise safe_rm)
 #   needs_sudo    run_cmd helper for commands that need root (see below)
 #
 # Protocol, tab-separated lines:
 #   <task> meta  → <key>\t<value>
-#   <task> scan  → item\t<kB|->\t<yes|no>\t<id>\t<in use by> · note\t<text>
+#   <task> scan  → item\t<kB|->\t<yes|no>\t<id>\t<in use by>[\t<label>] · note\t<text>
 #   <task> run   ← item ids separated by NUL on stdin
 #                → start\t<id> · ok\t<id> · err\t<id>\t<text> · log\t<text> · sudo\t<command>\t<warning>
 
@@ -55,11 +55,11 @@ list_open_files() {
   [ -s "$OPEN_LIST" ] || echo '*' >"$OPEN_LIST"
 }
 
-# The item is "@" or a path the app has open (the path itself or anything below it).
+# The item is a command ("@…") or a path the app has open (the path itself or anything below it).
 # lsof may print /private/var for /var, so the path is matched anywhere in the line.
 in_use() {
   [ -n "$OPEN_LIST" ] || return 1
-  [ "$1" = @ ] || grep -qxF '*' "$OPEN_LIST" || grep -qxF -- "$1" "$OPEN_LIST" || grep -qF -- "$1/" "$OPEN_LIST"
+  [ "${1:0:1}" = @ ] || grep -qxF '*' "$OPEN_LIST" || grep -qxF -- "$1" "$OPEN_LIST" || grep -qF -- "$1/" "$OPEN_LIST"
 }
 
 # NUL-separated paths on stdin → item lines with size. Paths with a tab, newline or carriage return
@@ -80,6 +80,14 @@ item_cmd() { # [kB]
   [ "${1:-}" = 0 ] && return 0
   local use=""; in_use @ && use=$BLOCKED_NAME
   printf 'item\t%s\t%s\t@\t%s\n' "${1:--}" "$RECOMMENDED" "$use"
+}
+
+# Optional extra command, shown under the task as "also: <label>" and never selected by the recommended
+# level: something you want only sometimes (a deeper clean, a forced one). Runs run_cmd <name>.
+option_cmd() { # <name> <label> [kB]
+  [ "${3:-}" = 0 ] && return 0
+  local use=""; in_use @ && use=$BLOCKED_NAME
+  printf 'item\t%s\tno\t@%s\t%s\t%s\n' "${3:--}" "$1" "$use" "$2"
 }
 
 # Chrome's copies of itself in the per-user /var/folders/…/X (see tasks/chrome_clones.sh); empty if unknown.
@@ -139,7 +147,7 @@ hot() { # <process>...
   return 1
 }
 
-declare -F run_item >/dev/null || run_item() { if [ "$1" = @ ]; then run_cmd; else safe_rm "$1"; fi; }
+declare -F run_item >/dev/null || run_item() { if [ "${1:0:1}" = @ ]; then run_cmd "${1#@}"; else safe_rm "$1"; fi; }
 
 # ---------- protocol ----------
 

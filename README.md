@@ -37,7 +37,10 @@ Two tabs, switched with **Tab**:
 
 - **Cleanup**: tasks grouped into *Caches & logs*, *Installations*, *Files* and *System services*.
   Recommended items (caches, temp files, old versions, harmless to delete) are selected after the scan.
-  The total size of the selection updates as you select.
+  The total size of the selection updates as you select. Some tasks offer options, shown as
+  `└ [ ] also …` rows under the task: a deeper or forced clean you want only sometimes (e.g.
+  Homebrew: all downloads, or unneeded dependencies). An option runs only when you select it;
+  `Ctrl+R` never selects it, `Ctrl+A` does.
   - `↑↓` move, `space` or `x` select a task, `Enter` open its items
   - `Ctrl+A` / `Ctrl+R` / `Ctrl+N` select all / recommended / none
   - `Ctrl+E` or the **Run** button run, after a confirmation (`Enter` run, `Esc` cancel). The
@@ -53,11 +56,20 @@ Two tabs, switched with **Tab**:
   command, path or `kill <pid>`, `r` refresh.
 
 While cleaning, the run log takes most of the screen: the current task and item, the space freed
-(measured as the change of free disk space) against the expected size, and each item's result.
-`↑↓` / `PgUp` / `PgDn` scroll it. `Esc` or `Ctrl+C` asks to stop: the item in progress finishes, the rest is
-skipped and stays selected. When the run ends, a panel shows where the report is saved, with
-`OK` (back to the list) and `Open report` (opens it in the default app); `←→` choose, `Enter` presses. The progress bar at the bottom estimates progress by size; items of
-unknown size count as an average one.
+(measured as the change of free disk space) against the expected size, and each item's result with
+its expected size and the measured change. `↑↓` / `PgUp` / `PgDn` scroll it. `Esc` or `Ctrl+C` asks
+to stop: the item in progress finishes, the rest is skipped and stays selected. The progress bar at
+the bottom estimates progress by size; items of unknown size count as an average one.
+
+When the run ends, a result panel shows the items (selected, cleaned, failed, skipped), the
+expected size, the measured free space before and after, the time, and where the report is saved,
+with `OK` (back to the list) and `Open report` (opens it in the default app); `←→` choose, `Enter`
+presses.
+
+If clearly less space was freed than expected, cleansh says why in the log, the panel and the
+report. Most often it is Time Machine local snapshots: they still hold deleted files, so the space
+returns only when they expire (within 24 h) or after the task "Time Machine: thin local snapshots".
+Growing swap and other apps writing to the disk also hide freed space.
 
 Every run, headless ones included, saves a text report to `~/Library/Logs/cleansh/reports/`: date,
 user, host, system, mode, a summary (selected, cleaned, failed, skipped, free space before and
@@ -88,6 +100,10 @@ OS=darwin; RECOMMENDED=yes
 scan() { find "$HOME/Library/Logs" -type f -mtime +30 -print0 2>/dev/null | sized; }
 . "${CLEANSH_LIB:-${0%/*}/../lib}/task.sh"
 ```
+
+A task can offer an option, an extra command that is never recommended:
+`option_cmd <name> "<label>" [kB]` in `scan`, and `run_cmd` gets `<name>` as `$1` (see
+[`tasks/brew_cleanup.sh`](tasks/brew_cleanup.sh)).
 
 Your own tasks go to `~/.config/cleansh/tasks/*.sh` and use `. "$CLEANSH_LIB/task.sh"` on the last
 line. A task there replaces a built-in task of the same file name.

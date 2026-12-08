@@ -56,5 +56,5 @@ const app = render(<Dashboard engine={engine} />, {
 await app.waitUntilExit();
 killScripts(); // a scan or analysis still running
 // The alternate screen disappears on exit, so print a summary to the terminal.
-for (const line of engine.log.filter(l => l.startsWith('==') || l.startsWith('    !'))) console.log(line);
+for (const line of engine.log.filter(l => l.startsWith('==') || l.startsWith('    !') || l.startsWith('    •'))) console.log(line);
 process.exit(0);
