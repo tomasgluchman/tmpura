@@ -8,6 +8,10 @@ Your own cleanup tasks are one small bash file each.
 
 Requires Node.js 22+ and macOS (Linux and Windows: see the [FAQ](#faq)).
 
+```sh
+npm install -g tmpura
+```
+
 | How | Command | When |
 |---|---|---|
 | npm | `npm install -g tmpura` | Regular use and scheduled runs. Update with `tmpura upgrade`. |
