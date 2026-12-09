@@ -32,7 +32,7 @@ item and writes the report; a second one quits at once.
 
 **Cleanup** runs tasks, grouped into four sections:
 
-- **Caches & logs:** npm, pip, uv, bun, Go, VS Code, Google and Adobe caches, old logs.
+- **Caches & logs:** npm, pip, uv, bun, Go, VS Code, Claude, Google and Adobe caches, old logs.
 - **Installations:** old Homebrew versions and downloads, old CLI versions, leftover Chrome copies,
   `node_modules` in projects untouched for 90+ days.
 - **Files:** the Trash, old items in Downloads (moved to the Trash), Time Machine local snapshots.
