@@ -5,7 +5,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {homedir} from 'node:os';
 import type React from 'react';
 import {useEffect, useRef, useState} from 'react';
-import {type Bar, type Engine, humanKb, type Item, type Level, SECTIONS, type Task, isOption, itemName, signedKb} from './engine.ts';
+import {type Bar, type Engine, humanKb, type Item, type Level, SECTIONS, type Task, VERSION, isOption, itemName, signedKb} from './engine.ts';
 
 // const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
 const SPIN = ' ∙○◎●◉⦿◉●◎○∙  ';
@@ -329,6 +329,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 	const header = (
 		<Box height={1} flexShrink={0}>
 			<Text bold color="cyan" >🍤tmpura </Text>
+			<Text color="gray">v{VERSION} </Text>
 			<Spacer  />
 			{tabLabel('cleanup', '🧽 Cleanup')}
 			<Text> </Text>

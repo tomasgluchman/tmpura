@@ -58,6 +58,7 @@ export interface Block {
 }
 
 const ROOT = join(import.meta.dirname, '..');
+export const VERSION: string = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const LIB = join(ROOT, 'lib');
 const CONFIG = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'tmpura');
 const SCAN_TIMEOUT = 120;
@@ -448,7 +449,6 @@ export class Engine {
 			? `macOS ${spawnSync('sw_vers', ['-productVersion']).stdout?.toString().trim()} (Darwin ${release()})`
 			: `${process.platform} ${release()}`;
 		const user = userInfo();
-		const version = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 		const kb = (list: Item[]) => humanKb(list.reduce((s, i) => s + (i.kb ?? 0), 0));
 		const ok = selected.filter(i => i.status === 'ok');
 		const failed = selected.filter(i => i.status === 'err');
@@ -461,7 +461,7 @@ export class Engine {
 			`User:        ${user.username} (uid ${user.uid})`,
 			`Host:        ${hostname()}`,
 			`System:      ${os}, ${arch()}, ${cpus()[0]?.model ?? '?'}, ${Math.round(totalmem() / 2 ** 30)} GB RAM`,
-			`tmpura:      ${version}, ${mode}${this.dryRun ? ', dry run (nothing deleted)' : ''}`,
+			`tmpura:      ${VERSION}, ${mode}${this.dryRun ? ', dry run (nothing deleted)' : ''}`,
 			`Command:     ${process.argv.slice(1).join(' ')}`,
 			'',
 			'Summary',
