@@ -217,7 +217,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		setLogScroll(0);
 		setButton('ok');
 		setPhase('run');
-		await engine.run('dashboard');
+		await engine.run({via: 'dashboard'});
 		setPhase('finished');
 	};
 	const refresh = () => {
@@ -400,7 +400,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 				<Box width={13} flexShrink={0} justifyContent="flex-end">{tag([o])}</Box>
 				<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{o.status === 'pending' && o.kb !== null ? humanKb(o.kb) : ''}</Text></Box>
 				<Box width={24} flexShrink={0} justifyContent="flex-end">
-					{o.status === 'ok' ? <Text color="green">✓</Text> : o.status === 'err' ? <Text color="red">✗ {o.error}</Text> : <Text dimColor>option</Text>}
+					{o.status === 'ok' ? <Text color="green">✓</Text> : o.status === 'err' ? <Text color="red">✗ {o.error}</Text> : o.status === 'skipped' ? <Text color="yellow">– {o.error}</Text> : <Text dimColor>option</Text>}
 				</Box>
 			</Box>
 		);
@@ -458,7 +458,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 								<Text bold={n === itemCursor} wrap="truncate-start">{i.id.startsWith('@') ? itemName(task, i) : tilde(i.id)}</Text>
 							</Box>
 							<Box width={3} flexShrink={0} justifyContent="flex-end">
-								{i.status === 'ok' ? <Text color="green">✓</Text> : i.status === 'err' ? <Text color="red">✗</Text> : <Text> </Text>}
+								{i.status === 'ok' ? <Text color="green">✓</Text> : i.status === 'err' ? <Text color="red">✗</Text> : i.status === 'skipped' ? <Text color="yellow">–</Text> : <Text> </Text>}
 							</Box>
 						</Box>
 					);
@@ -500,12 +500,13 @@ export function Dashboard({engine}: {engine: Engine}) {
 	const now = engine.current;
 	// The log area: panel minus border, three status lines, the log's top rule and, when finished, the buttons.
 	// Finished: the title line only, and the result panel (border, stats and a blank line, report line, sudo line, buttons).
-	const finishedPanel = 2 + 4 + (engine.why.length ? 2 : 0) + 1 + 1 + (engine.sudo.length ? 1 : 0) + 3;
+	const finishedPanel = 2 + 4 + (engine.why.length ? 2 : 0) + 1 + 1 + (engine.planFile ? 1 : 0) + (engine.sudo.length ? 1 : 0) + 3;
 	const logHeight = Math.max(1, infoHeight - 2 - 1 - (phase === 'finished' ? 1 + finishedPanel : 3));
 	const maxScroll = Math.max(0, engine.runLog.length - logHeight);
 	const scroll = Math.min(logScroll, maxScroll);
 	const count = (status: Item['status']) => runItems.current.filter(i => i.status === status).length;
-	const doneColor = count('err') || count('pending') ? 'yellow' : 'green';
+	const skipped = count('pending') + count('skipped'); // stopped by the user, or changed or in use at run time
+	const doneColor = count('err') || skipped ? 'yellow' : 'green';
 	const measured = engine.freeNow - engine.freeAtRun;
 	const secs = Math.round((engine.runEnded - engine.runStarted) / 1000);
 	const duration = secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`;
@@ -528,7 +529,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 				<Box flexGrow={1} flexShrink={1}>
 					<Text bold wrap="truncate-end">
 						{phase === 'finished'
-							? <Text color={doneColor}>Finished{engine.dryRun ? ' (dry run)' : ''}: {count('ok')} {engine.dryRun ? 'would be cleaned' : 'cleaned'}, {count('err')} failed{count('pending') ? `, ${count('pending')} skipped` : ''}</Text>
+							? <Text color={doneColor}>Finished{engine.dryRun ? ' (dry run)' : ''}: {count('ok')} {engine.dryRun ? 'would be cleaned' : 'cleaned'}, {count('err')} failed{skipped ? `, ${skipped} skipped` : ''}</Text>
 							: engine.stopping ? <Text color="yellow">{spin} Stopping after the current item…</Text>
 							: now ? <>{spin} Task {runTasks.indexOf(now.task) + 1}/{runTasks.length}: {now.task.title}</> : `${spin} Starting…`}
 					</Text>
@@ -554,7 +555,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 			{phase === 'finished' ? (
 				<Box flexDirection="column" alignItems="center" flexShrink={0} borderStyle="double" borderColor={doneColor}>
 					<Box flexDirection="column" width={Math.min(110, columns - 10)} marginBottom={1}>
-						{stat('Items', <>{countItems(runItems.current.length)} selected · <Text color="green">{count('ok')} {engine.dryRun ? 'would be cleaned' : 'cleaned'}</Text>{count('err') ? <Text color="red"> · {count('err')} failed</Text> : ''}{count('pending') ? <Text color="yellow"> · {count('pending')} skipped</Text> : ''}</>)}
+						{stat('Items', <>{countItems(runItems.current.length)} selected · <Text color="green">{count('ok')} {engine.dryRun ? 'would be cleaned' : 'cleaned'}</Text>{count('err') ? <Text color="red"> · {count('err')} failed</Text> : ''}{skipped ? <Text color="yellow"> · {skipped} skipped</Text> : ''}</>)}
 						{stat('Expected', <><Text bold>~{humanKb(kbOf(runItems.current.filter(i => i.status === 'ok')))}</Text> from the {engine.dryRun ? 'items that would be cleaned' : 'cleaned items'}<Text dimColor> (sizes from the scan; ~{humanKb(kbOf(runItems.current))} selected in total)</Text></>)}
 						{stat('Freed', engine.dryRun ? <Text dimColor>nothing: dry run</Text> : <><Text bold color={measured >= 0.5 * kbOf(runItems.current.filter(i => i.status === 'ok')) ? 'green' : 'yellow'}>{signedKb(measured)}</Text> free space measured<Text dimColor> ({humanKb(engine.freeAtRun)} → {humanKb(engine.freeNow)})</Text></>)}
 						{engine.why.length ? stat('Why less', <Text color="yellow">{engine.why[0]}</Text>, 2) : null}
@@ -563,6 +564,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 					{engine.reportFile
 						? <Text wrap="truncate-start">The report is saved in <Text bold>{tilde(engine.reportFile)}</Text></Text>
 						: <Text color="red">The report could not be saved (see the log)</Text>}
+					{engine.planFile ? <Text wrap="truncate-end">Plan <Text bold>{engine.planId}</Text>: run exactly these items with <Text color="magenta">tmpura clean --plan {engine.planId}</Text></Text> : null}
 					{engine.sudo.length ? <Text color="yellow" wrap="truncate-end">{engine.sudo.length === 1 ? '1 command needs sudo: run it yourself, the report lists it with a warning' : `${engine.sudo.length} commands need sudo: run them yourself, the report lists them with warnings`}</Text> : null}
 					<Box>
 						{actionButton('ok', '     OK     ')}
@@ -576,7 +578,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		<>
 			<Text bold wrap="truncate-start">{item.id.startsWith('@') ? itemName(task, item) : tilde(item.id)}</Text>
 			{item.inUse ? <Text color="yellow">in use by {item.inUse}: quit it to clean this item</Text> : null}
-			{item.error ? <Text color="red" wrap="truncate-end">error: {item.error}</Text> : null}
+			{item.error ? <Text color={item.status === 'skipped' ? 'yellow' : 'red'} wrap="truncate-end">{item.status === 'skipped' ? 'skipped' : 'error'}: {item.error}</Text> : null}
 			{task.riskNote ? <Text color="yellow" wrap="truncate-end">risk: {task.riskNote}</Text> : null}
 		</>
 	) : runFocused ? (

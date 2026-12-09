@@ -19,7 +19,15 @@
 #   <task> meta  → <key>\t<value>
 #   <task> scan  → item\t<kB|->\t<yes|no>\t<id>\t<in use by>[\t<label>] · note\t<text>
 #   <task> run   ← item ids separated by NUL on stdin
-#                → start\t<id> · ok\t<id> · err\t<id>\t<text> · log\t<text> · sudo\t<command>\t<warning>
+#                → start\t<id> · ok\t<id> · err\t<id>\t<text> · skip\t<id>\t<reason>
+#                  · log\t<text> · sudo\t<command>\t<warning>
+#
+# Safety around the run (done by tmpura, not by the task):
+#   - Path identity: the scan records each path's inode. Right before a path goes to `run`, tmpura
+#     checks it again; a path that is gone or was replaced by another file or folder is skipped
+#     ("changed since scan"). A path whose content changed (a cache that grew) is the same item.
+#   - Plans: a dry run writes a plan of the items it would clean. `tmpura clean --plan <id>` cleans
+#     only those items, and skips one that is missing, has another inode or is in use now.
 
 set -u
 PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.bun/bin"
@@ -154,7 +162,7 @@ declare -F run_item >/dev/null || run_item() { if [ "${1:0:1}" = @ ]; then run_c
 case "${1:-}" in
   meta)
     printf '%s\t%s\n' title "$TITLE" section "$SECTION" recommended "$RECOMMENDED" riskNote "$RISK_NOTE" \
-      command "$COMMAND" os "$OS" blockedName "$BLOCKED_NAME" timeout "$TIMEOUT"
+      command "$COMMAND" os "$OS" blockedBy "$BLOCKED_BY" blockedName "$BLOCKED_NAME" timeout "$TIMEOUT"
     ;;
   scan)
     list_open_files
@@ -164,7 +172,7 @@ case "${1:-}" in
     exec 3>&1 # needs_sudo reports through fd 3; stdout of run_item is captured
     while IFS= read -r -d '' id; do
       list_open_files
-      if in_use "$id"; then printf 'err\t%s\tin use by %s\n' "$id" "$BLOCKED_NAME"; continue; fi
+      if in_use "$id"; then printf 'skip\t%s\tin use by %s\n' "$id" "$BLOCKED_NAME"; continue; fi
       printf 'start\t%s\n' "$id"
       # stdin carries the item ids: a command reading it would take them and stall the run
       out=$(run_item "$id" 2>&1 </dev/null); rc=$?

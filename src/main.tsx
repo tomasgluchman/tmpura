@@ -7,6 +7,8 @@
 //                              no UI (cron/launchd): cleans items up to the level (default recommended)
 //   tmpura --dry-run          deletes nothing, shows what would be done (combines with the above)
 //   tmpura update | upgrade   check for a newer version and print how to update | also install it
+//   tmpura scan | analyze | clean | reports | report | log
+//                              for scripts and agents (see cli.ts; JSON formats in JSON.md)
 //
 // Without a terminal (stdout is not a TTY) it always runs headless.
 // Log: ~/Library/Logs/tmpura/YYYY-MM-DD.log
@@ -14,7 +16,8 @@
 import {render} from 'ink';
 import {parseArgs} from 'node:util';
 import {Dashboard} from './dashboard.tsx';
-import {Engine, killScripts, type Level, LEVELS, PATHS, VERSION} from './engine.ts';
+import {cli, UsageError} from './cli.ts';
+import {Engine, killScripts, type Level, LEVELS, PATHS, PLAN_HOURS, VERSION} from './engine.ts';
 import {headless} from './headless.ts';
 import {updateCommand} from './update.ts';
 
@@ -26,10 +29,22 @@ const usage = (code: number) => {
 		'                         TMPURA_NO_UPDATE_CHECK=1 turns that off)',
 		'       tmpura upgrade    install the newer version (npm install -g)',
 		'',
+		'for scripts and agents (--json prints JSON on stdout, progress goes to stderr):',
+		'       tmpura scan [--json]                    tasks, items and sizes per level',
+		'       tmpura analyze [--json]                 analysis findings',
+		'       tmpura clean --select <file|-> --dry-run [--json]',
+		'                                               plan from a JSON list of {"task", "id"} items',
+		`       tmpura clean --plan <id> [--json]       clean exactly the plan's items (valid for ${PLAN_HOURS} h)`,
+		'       tmpura reports [--json]                 list the reports',
+		'       tmpura report [<id>|--last] [--json]    print a report (default: the last one)',
+		'       tmpura log [--date YYYY-MM-DD] [--json] print the daily log (default: today, UTC)',
+		'       exit codes: 0 ok, 1 something failed, 2 wrong usage, 3 plan refused (unknown or expired)',
+		'',
 		`your tasks     ${PATHS.userTasks}/*.sh (loaded at start; how to write one: ${PATHS.guide})`,
 		`task base      ${PATHS.lib}/task.sh (TMPURA_LIB)`,
 		`built-in tasks ${PATHS.builtInTasks}`,
 		`logs, reports  ${PATHS.logs}`,
+		`JSON formats   ${PATHS.json}`,
 	].join('\n');
 	(code ? console.error : console.log)(text);
 	process.exit(code);
@@ -43,6 +58,11 @@ try {
 			headless: {type: 'boolean', default: false},
 			level: {type: 'string', default: 'recommended'},
 			'dry-run': {type: 'boolean', default: false},
+			json: {type: 'boolean', default: false},
+			plan: {type: 'string'},
+			select: {type: 'string'},
+			last: {type: 'boolean', default: false},
+			date: {type: 'string'},
 			help: {type: 'boolean', short: 'h', default: false},
 			version: {type: 'boolean', short: 'v', default: false},
 		},
@@ -60,15 +80,26 @@ if (command === 'update' || command === 'upgrade') {
 	if (extra.length) usage(2);
 	process.exit(await updateCommand(command === 'upgrade'));
 }
-if (command) usage(2);
-if (!LEVELS.includes(values!.level as Level)) usage(2);
-const dryRun = values!['dry-run'];
+const v = values!;
+if (['scan', 'analyze', 'clean', 'reports', 'report', 'log'].includes(command)) {
+	if (v.headless || process.argv.some(a => a.startsWith('--level'))) usage(2);
+	try {
+		process.exit(await cli(command, extra, {json: v.json, dryRun: v['dry-run'], plan: v.plan, select: v.select, last: v.last, date: v.date}));
+	} catch (e) {
+		if (!(e instanceof UsageError)) throw e;
+		console.error(`tmpura: ${e.message}`);
+		usage(2);
+	}
+}
+if (command || v.json || v.plan || v.select || v.last || v.date) usage(2);
+if (!LEVELS.includes(v.level as Level)) usage(2);
+const dryRun = v['dry-run'];
 
 if (values!.headless || !process.stdout.isTTY || !process.stdin.isTTY) {
 	process.exit(await headless(values!.level as Level, dryRun));
 }
 
-const engine = new Engine(() => {}, dryRun);
+const engine = new Engine(() => {}, {dryRun});
 // incrementalRendering rewrites only changed lines. Without it Ink erases and redraws the whole screen
 // every frame, which flickers in terminals without synchronized output (e.g. Terminal.app).
 // The kitty keyboard protocol, where the terminal supports it, reports Ctrl+Enter and Cmd+Enter.

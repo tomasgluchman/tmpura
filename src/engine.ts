@@ -24,9 +24,12 @@ export interface Item {
 	recommended: boolean;
 	inUse: string; // name of the app that has it open, '' = free
 	created: number | null; // ms, for paths only
+	inode: string | null; // "<device>:<inode>" at the scan, for paths only: the run skips a path that has another one now
+	mtime: number | null; // ms, for paths only (recorded, not compared: a cache that grew is still the same item)
 	selected: boolean;
-	status: 'pending' | 'ok' | 'err';
-	error?: string;
+	status: 'pending' | 'ok' | 'err' | 'skipped';
+	error?: string; // why it failed or was skipped
+	freedKb?: number; // change of free space while it ran
 }
 
 export interface Task {
@@ -36,12 +39,28 @@ export interface Task {
 	section: Section;
 	riskNote: string;
 	command: string;
+	recommended: boolean;
+	blockedBy: string; // BLOCKED_BY
+	source: 'built-in' | 'user';
 	timeout: number;
 	state: 'waiting' | 'scanning' | 'ready' | 'empty' | 'error' | 'running' | 'done';
 	notes: string[];
 	items: Item[];
 	error?: string;
 }
+
+/** Who started a run, for the reports. */
+export interface Origin {
+	via: 'dashboard' | 'headless' | 'cli' | 'mcp';
+	terminal?: boolean; // headless: started in a terminal, not by cron, launchd or a script
+	level?: Level; // headless: the level it cleaned up to
+	client?: string; // mcp: the client's name
+}
+
+export const originText = (o: Origin) =>
+	o.via === 'headless' ? `headless (${o.terminal ? 'terminal' : 'no terminal: cron, launchd or a script'})${o.level ? `, level ${o.level}` : ''}`
+	: o.via === 'mcp' ? `MCP${o.client ? ` (${o.client})` : ''}`
+	: o.via === 'cli' ? 'CLI' : o.via;
 
 export interface Bar {
 	caption: string; // e.g. "of 460 GB"
@@ -63,9 +82,12 @@ const LIB = join(ROOT, 'lib');
 export const CONFIG = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'tmpura');
 const SCAN_TIMEOUT = 120;
 const SCAN_CONCURRENCY = 4;
-const LOG_DIR = process.platform === 'darwin' ? join(homedir(), 'Library/Logs/tmpura') : join(CONFIG, 'logs');
+export const LOG_DIR = process.platform === 'darwin' ? join(homedir(), 'Library/Logs/tmpura') : join(CONFIG, 'logs');
+export const REPORT_DIR = join(LOG_DIR, 'reports');
 /** Where things live, for --help (users and agents writing their own tasks look here). */
-export const PATHS = {userTasks: join(CONFIG, 'tasks'), guide: join(ROOT, 'TASKS.md'), lib: LIB, builtInTasks: join(ROOT, 'tasks'), logs: LOG_DIR};
+export const PATHS = {userTasks: join(CONFIG, 'tasks'), guide: join(ROOT, 'TASKS.md'), json: join(ROOT, 'JSON.md'), lib: LIB, builtInTasks: join(ROOT, 'tasks'), logs: LOG_DIR};
+export const SCHEMA = 1; // version of the JSON formats (JSON.md)
+export const PLAN_HOURS = 24; // a plan older than this is refused
 
 export const freeKb = () => {
 	const s = statfsSync(homedir());
@@ -153,15 +175,31 @@ async function inPool<T>(list: T[], size: number, fn: (x: T) => Promise<void>) {
 	}));
 }
 
-const createdAt = (id: string) => {
-	if (!id.startsWith('/')) return null;
+/** Creation time, identity and modification time of a path item; nulls for commands and missing paths. */
+export const pathInfo = (id: string) => {
+	if (!id.startsWith('/')) return {created: null, inode: null, mtime: null};
 	try {
-		const s = lstatSync(id);
-		return s.birthtimeMs || s.mtimeMs;
+		const s = lstatSync(id, {bigint: true});
+		return {created: Number(s.birthtimeMs || s.mtimeMs), inode: `${s.dev}:${s.ino}`, mtime: Number(s.mtimeMs)};
 	} catch {
-		return null;
+		return {created: null, inode: null, mtime: null};
 	}
 };
+
+/** Why a path item must not be cleaned now: it is gone, or another file or folder took its place since the scan. */
+const changed = (i: Item) => {
+	if (!i.id.startsWith('/')) return '';
+	const now = pathInfo(i.id).inode;
+	return now === null ? 'it is gone' : now !== i.inode ? 'another file or folder is in its place' : '';
+};
+
+/** OS, CPU and memory, for reports and scans. */
+export function systemInfo() {
+	const os = process.platform === 'darwin'
+		? `macOS ${spawnSync('sw_vers', ['-productVersion']).stdout?.toString().trim()} (Darwin ${release()})`
+		: `${process.platform} ${release()}`;
+	return {os, platform: process.platform, arch: arch(), cpu: cpus()[0]?.model ?? '?', ramGb: Math.round(totalmem() / 2 ** 30)};
+}
 
 const LOW_FREED_MIN_KB = 50 * 1024; // below this, a gap between expected and measured is noise
 
@@ -203,7 +241,9 @@ export class Engine {
 	current: {task: Task; item?: Item} | null = null; // what the run works on now
 	stopping = false; // stop() was called: finish the current item, skip the rest
 	runLog: string[] = []; // every line of the last run
-	reportFile = ''; // report of the last run
+	reportFile = ''; // report of the last run (.txt; the .json one is next to it)
+	planFile = ''; // plan the last dry run wrote
+	planId = '';
 	sudo: {task: string; command: string; warning: string}[] = []; // commands of the last run that need root
 	why: string[] = []; // reasons the last run freed less than expected
 	runStarted = 0; // ms
@@ -211,14 +251,18 @@ export class Engine {
 	log: string[] = []; // last lines, for display
 	running = false; // a run is in progress
 	update?: string; // newer tmpura version, if one is known (see update.ts)
+	readonly dryRun: boolean;
+	private onLog?: (line: string) => void;
 	private logFile: string | null;
 
+	/** dailyLog: append to the daily log (default: unless a dry run). */
 	constructor(
 		private onChange: () => void,
-		readonly dryRun = false,
-		private onLog?: (line: string) => void,
+		opts: {dryRun?: boolean; onLog?: (line: string) => void; dailyLog?: boolean} = {},
 	) {
-		this.logFile = dryRun ? null : join(LOG_DIR, `${new Date().toISOString().slice(0, 10)}.log`);
+		this.dryRun = opts.dryRun ?? false;
+		this.onLog = opts.onLog;
+		this.logFile = (opts.dailyLog ?? !this.dryRun) ? join(LOG_DIR, `${new Date().toISOString().slice(0, 10)}.log`) : null;
 		if (this.logFile) mkdirSync(LOG_DIR, {recursive: true});
 	}
 
@@ -232,12 +276,12 @@ export class Engine {
 
 	/** Built-in tasks plus the user's own from ~/.config/tmpura/tasks; a user task replaces a built-in one of the same name. */
 	async load() {
-		const files = new Map<string, string>();
-		for (const dir of [join(ROOT, 'tasks'), join(CONFIG, 'tasks')]) {
+		const files = new Map<string, [string, Task['source']]>();
+		for (const [dir, source] of [[join(ROOT, 'tasks'), 'built-in'], [join(CONFIG, 'tasks'), 'user']] as const) {
 			if (!existsSync(dir)) continue;
-			for (const f of readdirSync(dir).filter(f => f.endsWith('.sh'))) files.set(f.slice(0, -3), join(dir, f));
+			for (const f of readdirSync(dir).filter(f => f.endsWith('.sh'))) files.set(f.slice(0, -3), [join(dir, f), source]);
 		}
-		const tasks = await Promise.all([...files].map(async ([id, file]) => {
+		const tasks = await Promise.all([...files].map(async ([id, [file, source]]) => {
 			const meta: Record<string, string> = {};
 			await runScript(file, ['meta'], 10, ([k, v = '']) => (meta[k] = v));
 			if (meta.os && !meta.os.split(' ').includes(process.platform)) return null;
@@ -248,6 +292,9 @@ export class Engine {
 				section: (meta.section in SECTIONS ? meta.section : 'caches') as Section,
 				riskNote: meta.riskNote ?? '',
 				command: meta.command ?? '',
+				recommended: meta.recommended === 'yes',
+				blockedBy: meta.blockedBy ?? '',
+				source,
 				timeout: Number(meta.timeout) || 900,
 				state: 'waiting',
 				notes: [],
@@ -285,7 +332,7 @@ export class Engine {
 					kb: kb === '-' ? null : Number(kb),
 					recommended: rec === 'yes',
 					inUse,
-					created: createdAt(id),
+					...pathInfo(id),
 					selected: false,
 					status: 'pending',
 				});
@@ -343,22 +390,31 @@ export class Engine {
 		this.onChange();
 	}
 
+	private skip(t: Task, i: Item, reason: string) {
+		Object.assign(i, {status: 'skipped', error: reason});
+		this.note(`    – ${itemName(t, i)}: skipped, ${reason}`);
+	}
+
 	/**
 	 * Runs the selected items task by task. A failed item does not stop the others. Items go to the task
-	 * script one by one, so stop() can end the input after the current one.
+	 * script one by one, so stop() can end the input after the current one. Right before a path item runs,
+	 * its identity is compared with the scan: a path that is gone or was replaced is skipped, never cleaned.
+	 * skipped: items left out before the run (a plan check), listed in the report. plan: the plan this run executes.
 	 */
-	async run(mode: string) {
+	async run(origin: Origin, skipped: Item[] = [], plan = '') {
 		const selected = this.selected();
 		const started = new Date();
 		this.freeAtRun = this.freeNow = freeKb();
 		this.runLog = [];
 		this.sudo = [];
 		this.why = [];
+		this.planFile = this.planId = '';
 		this.runStarted = started.getTime();
 		const swapAtRun = swapUsedKb();
 		this.running = true;
 		this.stopping = false;
-		this.note(`== cleanup${this.dryRun ? ' (dry run)' : ''} ==`);
+		this.note(`== cleanup${this.dryRun ? ' (dry run)' : ''}${plan ? `, plan ${plan}` : ''} ==`);
+		for (const i of skipped) this.note(`    – ${itemName(this.taskOf(i), i)}: skipped, ${i.error}`);
 		for (const t of this.tasks) {
 			const items = t.items.filter(i => i.selected && this.selectable(i));
 			if (!items.length || this.stopping) continue;
@@ -368,6 +424,11 @@ export class Engine {
 			if (this.dryRun) {
 				for (const i of items) {
 					if (this.stopping) break;
+					const why = changed(i);
+					if (why) {
+						this.skip(t, i, `changed since scan: ${why}`);
+						continue;
+					}
 					i.status = 'ok';
 					this.note(`    (dry run) ${itemName(t, i)} (${humanKb(i.kb)})`);
 				}
@@ -377,9 +438,12 @@ export class Engine {
 				let proc: ChildProcessWithoutNullStreams;
 				const feed = () => {
 					if (proc.stdin.writableEnded) return;
-					const next = this.stopping ? undefined : queue.shift();
-					if (next) proc.stdin.write(`${next.id}\0`);
-					else proc.stdin.end();
+					for (let next = this.stopping ? undefined : queue.shift(); next; next = this.stopping ? undefined : queue.shift()) {
+						const why = changed(next);
+						if (!why) return void proc.stdin.write(`${next.id}\0`);
+						this.skip(t, next, `changed since scan: ${why}`);
+					}
+					proc.stdin.end();
 				};
 				let freeAtItem = freeKb();
 				const {timedOut} = await runScript(t.file, ['run'], t.timeout, ([kind, a = '', b = '']) => {
@@ -394,13 +458,16 @@ export class Engine {
 						this.current = {task: t, item};
 						freeAtItem = freeKb();
 					} else if (kind === 'ok' && item) {
-						item.status = 'ok';
 						this.freeNow = freeKb();
+						Object.assign(item, {status: 'ok', freedKb: this.freeNow - freeAtItem});
 						this.note(`    ✓ ${name} (expected ${humanKb(item.kb)}, free space ${signedKb(this.freeNow - freeAtItem)})`);
 						feed();
 					} else if (kind === 'err' && item) {
 						Object.assign(item, {status: 'err', error: b});
 						this.note(`    ! ${name}: ${b}`);
+						feed();
+					} else if (kind === 'skip' && item) {
+						this.skip(t, item, b);
 						feed();
 					}
 					this.onChange();
@@ -418,8 +485,8 @@ export class Engine {
 			this.onChange();
 		}
 		this.current = null;
-		const skipped = selected.filter(i => i.status === 'pending').length;
-		if (this.stopping) this.note(`== stopped by the user, ${skipped} item${skipped === 1 ? '' : 's'} skipped ==`);
+		const stopped = selected.filter(i => i.status === 'pending').length;
+		if (this.stopping) this.note(`== stopped by the user, ${stopped} item${stopped === 1 ? '' : 's'} skipped ==`);
 		const expected = selected.filter(i => i.status === 'ok').reduce((s, i) => s + (i.kb ?? 0), 0);
 		if (!this.dryRun && expected >= LOW_FREED_MIN_KB && this.freeNow - this.freeAtRun < expected / 2) {
 			await new Promise(done => setTimeout(done, 2000)); // APFS frees space in the background
@@ -434,50 +501,120 @@ export class Engine {
 		this.runEnded = Date.now();
 		this.running = false;
 		try {
-			this.reportFile = this.writeReport(mode, started, selected);
+			this.reportFile = this.writeReport(origin, started, [...selected, ...skipped], plan);
 			this.note(`report: ${this.reportFile}`);
+			if (this.planFile) this.note(`plan ${this.planId}: ${this.planFile} (run it with: tmpura clean --plan ${this.planId})`);
 		} catch (e) {
 			this.reportFile = '';
 			this.note(`! report not saved: ${(e as Error).message}`);
 		}
 	}
 
-	/** Writes the run as a text report: who, when, on what system, then the summary and the full log. */
-	private writeReport(mode: string, started: Date, selected: Item[]) {
+	taskOf = (i: Item) => this.tasks.find(t => t.items.includes(i))!;
+
+	/**
+	 * Writes the run as a text and a JSON report with the same data (JSON.md): who, when, on what system,
+	 * the summary, every item and the full log. A dry run also writes a plan of the items it would clean.
+	 * Returns the text report's path.
+	 */
+	private writeReport(origin: Origin, started: Date, items: Item[], plan: string) {
 		const pad = (n: number) => String(n).padStart(2, '0');
 		const stamp = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-		const os = process.platform === 'darwin'
-			? `macOS ${spawnSync('sw_vers', ['-productVersion']).stdout?.toString().trim()} (Darwin ${release()})`
-			: `${process.platform} ${release()}`;
+		const finished = new Date();
+		const sys = systemInfo();
 		const user = userInfo();
-		const kb = (list: Item[]) => humanKb(list.reduce((s, i) => s + (i.kb ?? 0), 0));
-		const ok = selected.filter(i => i.status === 'ok');
-		const failed = selected.filter(i => i.status === 'err');
-		const skipped = selected.filter(i => i.status === 'pending');
+		const sum = (list: Item[]) => list.reduce((s, i) => s + (i.kb ?? 0), 0);
+		const ok = items.filter(i => i.status === 'ok');
+		const failed = items.filter(i => i.status === 'err');
+		const skipped = items.filter(i => i.status === 'skipped' || i.status === 'pending');
+		const freed = this.freeNow - this.freeAtRun;
+
+		mkdirSync(REPORT_DIR, {recursive: true});
+		const base = stamp(started).replaceAll(/[-: ]/g, '').replace(/^(\d{8})/, '$1-');
+		let id = '';
+		// 'wx' fails if the file exists: two runs started in the same second get -2, -3, …
+		for (let n = 1; !id; n++) {
+			try {
+				writeFileSync(join(REPORT_DIR, `tmpura-${n === 1 ? base : `${base}-${n}`}.txt`), '', {flag: 'wx'});
+				id = n === 1 ? base : `${base}-${n}`;
+			} catch (e) {
+				if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+			}
+		}
+		const file = (ext: string) => join(REPORT_DIR, `tmpura-${id}.${ext}`);
+		const planFile = this.dryRun ? file('plan.json') : '';
+
+		const entries = items.map(i => {
+			const t = this.taskOf(i);
+			return {
+				task: t.id,
+				taskTitle: t.title,
+				id: i.id,
+				name: itemName(t, i),
+				status: i.status === 'err' ? 'failed' : i.status === 'pending' ? 'skipped' : i.status,
+				reason: i.status === 'pending' ? 'stopped by the user' : i.error ?? null,
+				expectedKb: i.kb,
+				freedKb: i.freedKb ?? null,
+				recommended: i.recommended,
+				riskNote: t.riskNote,
+			};
+		});
+		const report = {
+			schema: SCHEMA,
+			kind: 'report',
+			id,
+			tmpura: VERSION,
+			started: started.toISOString(),
+			finished: finished.toISOString(),
+			user: {name: user.username, uid: user.uid},
+			host: hostname(),
+			system: sys,
+			startedBy: origin,
+			command: process.argv.slice(1),
+			dryRun: this.dryRun,
+			plan: {executed: plan || null, created: planFile ? {id, file: planFile} : null},
+			update: this.update ?? null,
+			summary: {
+				items: items.length,
+				expectedKb: sum(items),
+				cleaned: {items: ok.length, expectedKb: sum(ok)},
+				failed: failed.length,
+				skipped: skipped.length,
+				stoppedByUser: this.stopping,
+				free: {beforeKb: this.freeAtRun, afterKb: this.freeNow, freedKb: freed},
+			},
+			lowFreed: this.why,
+			sudo: this.sudo,
+			items: entries,
+			log: this.runLog,
+		};
+
+		const byTask = this.tasks.filter(t => items.some(i => t.items.includes(i)));
+		const word = {ok: this.dryRun ? 'would clean' : 'cleaned', failed: 'failed', skipped: 'skipped'} as Record<string, string>;
 		const lines = [
 			'tmpura cleanup report',
 			'=====================',
 			`Started:     ${stamp(started)}`,
-			`Finished:    ${stamp(new Date())}`,
+			`Finished:    ${stamp(finished)}`,
 			`User:        ${user.username} (uid ${user.uid})`,
 			`Host:        ${hostname()}`,
-			`System:      ${os}, ${arch()}, ${cpus()[0]?.model ?? '?'}, ${Math.round(totalmem() / 2 ** 30)} GB RAM`,
-			`tmpura:      ${VERSION}, ${mode}${this.dryRun ? ', dry run (nothing deleted)' : ''}`,
+			`System:      ${sys.os}, ${sys.arch}, ${sys.cpu}, ${sys.ramGb} GB RAM`,
+			`tmpura:      ${VERSION}${this.dryRun ? ', dry run (nothing deleted)' : ''}`,
+			`Started by:  ${originText(origin)}`,
 			`Command:     ${process.argv.slice(1).join(' ')}`,
+			...(plan ? [`Plan:        executes plan ${plan}`] : []),
+			...(planFile ? [`Plan:        ${id}, written to ${planFile}`, `             run it with: tmpura clean --plan ${id} (valid for ${PLAN_HOURS} hours)`] : []),
 			...(this.update ? [`Update:      tmpura ${this.update} is available, run: tmpura upgrade`] : []),
 			'',
 			'Summary',
 			'-------',
-			`Selected:    ${selected.length} items, ~${kb(selected)} expected`,
-			`${this.dryRun ? 'Would clean:' : 'Cleaned:    '} ${ok.length} items, ~${kb(ok)} expected`,
+			`Items:       ${items.length}, ~${humanKb(sum(items))} expected`,
+			`${this.dryRun ? 'Would clean:' : 'Cleaned:    '} ${ok.length} items, ~${humanKb(sum(ok))} expected`,
 			`Failed:      ${failed.length}`,
 			`Skipped:     ${skipped.length}${this.stopping ? ' (stopped by the user)' : ''}`,
-			`Free space:  ${humanKb(this.freeAtRun)} before, ${humanKb(this.freeNow)} after (freed ${humanKb(Math.max(0, this.freeNow - this.freeAtRun))} measured)`,
+			`Free space:  ${humanKb(this.freeAtRun)} before, ${humanKb(this.freeNow)} after (freed ${humanKb(Math.max(0, freed))} measured)`,
 			...(this.why.length ? ['', 'Why less space was freed than expected', '--------------------------------------', ...this.why.map(w => `- ${w}`)] : []),
-			...(failed.length ? ['', 'Failures', '--------', ...failed.map(i => {
-				const t = this.tasks.find(t => t.items.includes(i))!;
-				return `${itemName(t, i)}: ${i.error}`;
-			})] : []),
+			...(failed.length ? ['', 'Failures', '--------', ...failed.map(i => `${itemName(this.taskOf(i), i)}: ${i.error}`)] : []),
 			...(this.sudo.length ? [
 				'',
 				'Needs sudo: run these yourself in a terminal',
@@ -486,23 +623,33 @@ export class Engine {
 				...this.sudo.flatMap(x => ['', `# ${x.task}`, `# Warning: ${x.warning}`, x.command]),
 			] : []),
 			'',
+			'Items',
+			'-----',
+			...byTask.flatMap(t => [
+				`${t.title} [${t.id}]${t.riskNote ? `, risk: ${t.riskNote}` : ''}`,
+				...entries.filter(e => e.task === t.id).map(e =>
+					`  ${word[e.status].padEnd(11)} ${humanKb(e.expectedKb).padStart(8)}  ${e.name}${e.reason ? `: ${e.reason}` : ''}`),
+			]),
+			'',
 			'Log',
 			'---',
 			...this.runLog,
 			'',
 		];
-		const dir = join(LOG_DIR, 'reports');
-		mkdirSync(dir, {recursive: true});
-		const base = join(dir, `tmpura-${stamp(started).replaceAll(/[-: ]/g, '').replace(/^(\d{8})/, '$1-')}`);
-		// 'wx' fails if the file exists: two runs started in the same second get -2, -3, …
-		for (let n = 1; ; n++) {
-			const file = n === 1 ? `${base}.txt` : `${base}-${n}.txt`;
-			try {
-				writeFileSync(file, lines.join('\n'), {flag: 'wx'});
-				return file;
-			} catch (e) {
-				if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-			}
+
+		if (planFile) {
+			const expires = new Date(finished.getTime() + PLAN_HOURS * 3600 * 1000);
+			const planItems = items.filter(i => i.status === 'ok').map(i => {
+				const t = this.taskOf(i);
+				return {task: t.id, id: i.id, name: itemName(t, i), expectedKb: i.kb, recommended: i.recommended, riskNote: t.riskNote, inode: i.inode, mtime: i.mtime === null ? null : new Date(i.mtime).toISOString()};
+			});
+			const data = {schema: SCHEMA, kind: 'plan', id, created: finished.toISOString(), expires: expires.toISOString(), user: user.username, host: hostname(), tmpura: VERSION, report: file('txt'), items: planItems};
+			writeFileSync(planFile, `${JSON.stringify(data, null, 2)}\n`);
+			this.planFile = planFile;
+			this.planId = id;
 		}
+		writeFileSync(file('json'), `${JSON.stringify(report, null, 2)}\n`);
+		writeFileSync(file('txt'), lines.join('\n'));
+		return file('txt');
 	}
 }

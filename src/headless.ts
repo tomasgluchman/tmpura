@@ -1,12 +1,21 @@
 // Run without UI (cron/launchd): runs the items of the chosen level and prints progress to stdout.
 
-import {Engine, humanKb, killScripts, type Level, VERSION} from './engine.ts';
+import {type Block, Engine, humanKb, killScripts, type Level, VERSION} from './engine.ts';
 import {cachedUpdate} from './update.ts';
 
-export async function headless(level: Level, dryRun: boolean) {
-	const engine = new Engine(() => {}, dryRun, line => console.log(line));
-	// Ctrl+C or kill: the first one finishes the current item and writes the report, a second one ends at once.
-	// (Task scripts run in their own process groups, so the signal does not reach them.)
+/** Analysis findings as plain lines. */
+export const blockLines = (blocks: Block[]) => blocks.flatMap(b => [
+	`${b.level === 'warn' ? '!' : '•'} ${b.title}`,
+	...b.bars.map(bar => `    ${bar.segments.map(x => `${x.label} ${humanKb(x.kb)}`).join(' · ')} (${bar.caption})`),
+	...(b.command ? [`    $ ${b.command}`] : []),
+	...b.rows.map(r => `    ${r.label}`),
+]);
+
+/**
+ * Ctrl+C or kill: the first one finishes the current item and writes the report, a second one ends at once.
+ * (Task scripts run in their own process groups, so the signal does not reach them.)
+ */
+export function stopOnSignal(engine: Engine) {
 	let stopping = false;
 	const onSignal = () => {
 		if (engine.running && !stopping) {
@@ -19,15 +28,15 @@ export async function headless(level: Level, dryRun: boolean) {
 	};
 	process.on('SIGINT', onSignal);
 	process.on('SIGTERM', onSignal);
+}
+
+export async function headless(level: Level, dryRun: boolean) {
+	const engine = new Engine(() => {}, {dryRun, onLog: line => console.log(line)});
+	stopOnSignal(engine);
 	await engine.load();
 	await Promise.all([engine.scan(), engine.analyze()]);
 
-	for (const b of engine.blocks) {
-		engine.note(`${b.level === 'warn' ? '!' : '•'} ${b.title}`);
-		for (const bar of b.bars) engine.note(`    ${bar.segments.map(x => `${x.label} ${humanKb(x.kb)}`).join(' · ')} (${bar.caption})`);
-		if (b.command) engine.note(`    $ ${b.command}`);
-		for (const r of b.rows) engine.note(`    ${r.label}`);
-	}
+	for (const line of blockLines(engine.blocks)) engine.note(line);
 	engine.update = cachedUpdate(); // from the dashboard's last check: cron never goes to the network
 	if (engine.update) engine.note(`· update available: tmpura ${engine.update} (you have ${VERSION}), run: tmpura upgrade`);
 	for (const t of engine.tasks) {
@@ -40,7 +49,7 @@ export async function headless(level: Level, dryRun: boolean) {
 	engine.select(level);
 	const selected = engine.selected();
 	engine.note(`selected ${selected.length} item(s) (${level}), ~${humanKb(selected.reduce((s, i) => s + (i.kb ?? 0), 0))}`);
-	if (selected.length) await engine.run(`headless, level ${level}`);
+	if (selected.length) await engine.run({via: 'headless', terminal: Boolean(process.stdin.isTTY), level});
 
 	const open = engine.tasks.filter(t => t.items.some(i => i.status === 'pending' && !i.inUse));
 	if (open.length) engine.note(`left for review: ${open.map(t => t.id).join(', ')}`);

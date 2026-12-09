@@ -1,0 +1,79 @@
+// Plans: a dry run writes the items it would clean (engine.ts, writeReport); `tmpura clean --plan <id>`
+// cleans exactly those, if they are still the same. Format: JSON.md.
+
+import {existsSync, readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {type Engine, type Item, PLAN_HOURS, REPORT_DIR, type Task} from './engine.ts';
+
+export interface Wanted {
+	task: string;
+	id: string;
+	inode?: string | null; // from a plan: the path's identity when the plan was made
+	expectedKb?: number | null;
+	name?: string;
+}
+
+export interface Plan {
+	id: string;
+	created: string;
+	items: Wanted[];
+}
+
+/** A report or plan id: the run's start time, with -2, -3, … for runs started in the same second. */
+export const ID = /^\d{8}-\d{6}(-\d+)?$/;
+
+/** Reads a plan; an unknown, unreadable or expired one throws with a message for the user. */
+export function loadPlan(id: string): Plan {
+	const file = join(REPORT_DIR, `tmpura-${id}.plan.json`);
+	if (!ID.test(id)) throw new Error(`not a plan id: ${id} (an id looks like 20261209-151101; tmpura reports lists them)`);
+	if (!existsSync(file)) throw new Error(`unknown plan ${id}: there is no ${file}`);
+	let plan: Plan;
+	try {
+		plan = JSON.parse(readFileSync(file, 'utf8'));
+	} catch (e) {
+		throw new Error(`plan ${id} cannot be read: ${(e as Error).message}`);
+	}
+	const age = Date.now() - Date.parse(plan.created);
+	if (!(age < PLAN_HOURS * 3600 * 1000))
+		throw new Error(`plan ${id} has expired: it was made ${plan.created}, and a plan is valid for ${PLAN_HOURS} hours. Make a new one with a dry run.`);
+	return plan;
+}
+
+/** Reads a selection, a JSON array of {task, id}, from a file or stdin ("-"). */
+export function readSelection(file: string): Wanted[] {
+	const list = JSON.parse(readFileSync(file === '-' ? 0 : file, 'utf8'));
+	if (!Array.isArray(list) || !list.every(w => typeof w?.task === 'string' && typeof w?.id === 'string'))
+		throw new Error('the selection must be a JSON array of {"task": "<task id>", "id": "<item id>"}');
+	return list.map(w => ({task: w.task, id: w.id}));
+}
+
+/**
+ * After a scan: selects the wanted items and nothing else. Items that are missing, were replaced since the
+ * plan (another inode) or are in use are not selected; they are returned with the reason, for the report.
+ */
+export function select(engine: Engine, wanted: Wanted[], fromPlan: boolean): Item[] {
+	engine.select('none');
+	const skipped: Item[] = [];
+	for (const w of wanted) {
+		let task = engine.tasks.find(t => t.id === w.task);
+		if (!task) {
+			// No such task (anymore): a placeholder keeps the item in the report.
+			task = {id: w.task, file: '', title: w.task, section: 'caches', riskNote: '', command: '', recommended: false, blockedBy: '', source: 'user', timeout: 0, state: 'error', error: 'no such task', notes: [], items: []} satisfies Task;
+			engine.tasks.push(task);
+		}
+		let item = task.items.find(i => i.id === w.id);
+		const reason =
+			!task.file ? `no such task: ${w.task}`
+			: !item ? `${fromPlan ? 'changed since plan: no longer' : 'not'} found by the scan${task.error ? ` (the task's scan failed: ${task.error})` : ''}`
+			: item.inUse ? `in use by ${item.inUse}`
+			: fromPlan && (w.inode ?? null) !== item.inode ? 'changed since plan: another file or folder is in its place'
+			: '';
+		if (!item) {
+			item = {id: w.id, label: w.name ?? '', kb: w.expectedKb ?? null, recommended: false, inUse: '', created: null, inode: null, mtime: null, selected: false, status: 'pending'};
+			task.items.push(item);
+		}
+		if (reason) skipped.push(Object.assign(item, {status: 'skipped', error: reason} as const));
+		else item.selected = true;
+	}
+	return skipped;
+}
