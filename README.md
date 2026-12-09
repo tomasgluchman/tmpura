@@ -46,7 +46,9 @@ it, with a warning, for you to run.
 
 **Analysis** only shows findings and never changes anything: disk and memory use, heavy processes,
 pending updates (macOS, Homebrew), third-party background items, developer leftovers (Xcode DerivedData, iOS
-simulators, Docker) and the largest folders and files. `Enter` copies the command or path.
+simulators, Docker), virtual machines with their size and last use (UTM, Parallels, VMware Fusion, Docker
+Desktop, Lima and Colima, Tart, Android emulators, Vagrant boxes, the Claude Cowork VM) and the largest
+folders and files. Each finding says how to reclaim the space, and `Enter` copies its command or path.
 
 ## Levels and options
 

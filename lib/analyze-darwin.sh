@@ -19,9 +19,11 @@ gb() { awk -v kb="$1" 'BEGIN {printf "%.1f GB", kb / 1048576}'; }
 # "kB path" lines → rows "size  ~/path" that copy the path
 size_rows() {
   while read -r kb path; do
-    printf 'row\t%8s  %s\t%s\n' "$(gb "$kb")" "${path/#$HOME/~}" "$path"
+    printf 'row\t%8s  %s\t%s\n' "$(gb "$kb")" "${path/#$HOME/$TILDE}" "$path"
   done
 }
+# "~" in a replacement is expanded to $HOME by bash 5.2+, from a variable it is not.
+TILDE="~"
 is_num() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
 
 # ---------- disk ----------
@@ -97,7 +99,7 @@ if [ -n "$agents" ]; then
   block info "Background items from third parties: $(printf '%s\n' "$agents" | grep -c .)"
   text "They start with the Mac. Turn off unused ones in System Settings → General → Login Items, or unload one with the command below. Enter on an item copies its path."
   cmd "launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/<file>.plist"
-  printf '%s\n' "$agents" | while read -r p; do printf 'row\t%s\t%s\n' "${p/#$HOME/~}" "$p"; done
+  printf '%s\n' "$agents" | while read -r p; do printf 'row\t%s\t%s\n' "${p/#$HOME/$TILDE}" "$p"; done
 fi
 
 # ---------- developer leftovers ----------
@@ -124,6 +126,55 @@ if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
   docker system df --format '{{.Type}}\t{{.Size}}\t{{.Reclaimable}}' 2>/dev/null |
     while IFS=$'\t' read -r type size reclaim; do printf 'row\t%-14s %10s, reclaimable %s\tdocker system df\n' "$type" "$size" "$reclaim"; done
 fi
+
+# ---------- virtual machines ----------
+# vm_block <title> <how to reclaim space> <command> <path>... — one row per existing VM (bundle, folder
+# or disk image): size, name and the last change of any of its files (≈ last used); Enter copies the
+# path. Shown from 1 GB in total.
+vm_block() {
+  local title=$1 tip=$2 command=$3 rows="" total=0 kb p name used; shift 3
+  for p in "$@"; do
+    [ -e "$p" ] || continue
+    kb=$(du -sk "$p" 2>/dev/null | awk '{print $1}')
+    used=$(find "$p" -type f -exec stat -f '%m' {} + 2>/dev/null | sort -n | tail -1)
+    name=${p%/diffdisk}; name=${name##*/}
+    total=$((total + ${kb:-0}))
+    rows+=$(printf 'row\t%8s  %s, last used %s\t%s' "$(gb "${kb:-0}")" "$name" "$(date -r "${used:-0}" +%Y-%m-%d)" "$p")$'\n'
+  done
+  [ "$total" -gt 1048576 ] || return 0
+  block info "$title: $(gb "$total")"
+  text "$tip"
+  cmd "$command"
+  printf '%s' "$rows"
+}
+vm_block "UTM virtual machines" \
+  "Delete VMs you no longer use in UTM, or with utmctl delete <name> (no confirmation). A disk image does not shrink when the guest deletes files: stop the VM, then Edit → the drive → Reclaim Space. The command lists the VMs." \
+  "/Applications/UTM.app/Contents/MacOS/utmctl list" "$HOME/Library/Containers/com.utmapp.UTM/Data/Documents"/*.utm
+vm_block "Parallels virtual machines" \
+  "Delete VMs you no longer use in Parallels Desktop, and use Free Up Disk Space on the ones you keep. The command lists the VMs." \
+  "prlctl list -a" "$HOME/Parallels"/*.pvm
+vm_block "VMware Fusion virtual machines" \
+  "Delete VMs you no longer use; on the ones you keep, stop the VM, then Settings → Hard Disk → Clean Up Virtual Machine. The command lists the running VMs." \
+  "vmrun list" "$HOME/Virtual Machines.localized"/*.vmwarevm "$HOME/Virtual Machines"/*.vmwarevm
+vm_block "Docker Desktop disk image" \
+  "Holds every image, container, volume and the build cache. The command removes unused images, stopped containers and the build cache; Docker Desktop → Troubleshoot → Clean / Purge data empties it all." \
+  "docker system prune -a" "$HOME/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw"
+vm_block "Lima and Colima VMs" \
+  "limactl delete <name> removes a VM (colima delete for Colima); limactl prune removes downloaded images. The command lists the VMs." \
+  "limactl list" "$HOME/.lima"/*/diffdisk "$HOME/.colima/_lima"/*/diffdisk
+vm_block "Tart VMs" \
+  "tart delete <name> removes a VM; tart prune removes cached images. The command lists the VMs." \
+  "tart list" "$HOME/.tart/vms"/* "$HOME/.tart/cache"
+vm_block "Android emulators" \
+  "Delete emulators you no longer use in Android Studio → Device Manager, or with avdmanager delete avd -n <name>. The command lists them." \
+  "avdmanager list avd" "$HOME/.android/avd"/*.avd
+vm_block "Vagrant boxes" \
+  "Base images Vagrant keeps for new VMs. The command removes old versions of the boxes; vagrant box remove <name> removes one." \
+  "vagrant box prune" "$HOME/.vagrant.d/boxes"/*
+vm_block "Claude Cowork VM" \
+  "The Linux VM behind Cowork in the Claude app. Claude should set it up again on the next Cowork use (not verified: try it when you can do without Cowork for a while). The command quits Claude, then deletes it." \
+  "osascript -e 'quit app \"Claude\"' && sleep 5 && rm -rf ~/Library/Application\\ Support/Claude/vm_bundles" \
+  "$HOME/Library/Application Support/Claude/vm_bundles"/*.bundle
 
 # ---------- large folders and files ----------
 block info "Largest app data folders (over 2 GB)"
