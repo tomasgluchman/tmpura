@@ -14,13 +14,14 @@
 import {render} from 'ink';
 import {parseArgs} from 'node:util';
 import {Dashboard} from './dashboard.tsx';
-import {Engine, killScripts, type Level, LEVELS, PATHS} from './engine.ts';
+import {Engine, killScripts, type Level, LEVELS, PATHS, VERSION} from './engine.ts';
 import {headless} from './headless.ts';
 import {updateCommand} from './update.ts';
 
 const usage = (code: number) => {
 	const text = [
 		'usage: tmpura [--headless] [--level none|recommended|all] [--dry-run]',
+		'       tmpura -v, --version',
 		'       tmpura update     check for a newer version (the dashboard checks once a day;',
 		'                         TMPURA_NO_UPDATE_CHECK=1 turns that off)',
 		'       tmpura upgrade    install the newer version (npm install -g)',
@@ -43,12 +44,17 @@ try {
 			level: {type: 'string', default: 'recommended'},
 			'dry-run': {type: 'boolean', default: false},
 			help: {type: 'boolean', short: 'h', default: false},
+			version: {type: 'boolean', short: 'v', default: false},
 		},
 	}));
 } catch {
 	usage(2);
 }
 if (values!.help) usage(0);
+if (values!.version) {
+	console.log(VERSION);
+	process.exit(0);
+}
 const [command, ...extra] = positionals!;
 if (command === 'update' || command === 'upgrade') {
 	if (extra.length) usage(2);

@@ -22,6 +22,7 @@ tmpura --dry-run             # dashboard, deletes nothing
 tmpura --headless            # no UI: cleans the recommended items, prints a report
 tmpura --headless --level all --dry-run
 tmpura -h                    # usage and paths (your tasks, logs, reports)
+tmpura -v                    # version
 tmpura update                # is there a newer version? prints how to update
 tmpura upgrade               # installs it (npm install -g)
 ```
