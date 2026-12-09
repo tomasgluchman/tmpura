@@ -1,13 +1,15 @@
 // Full-screen dashboard with two tabs: Cleanup (scan, select, run) and Analysis (findings to act on by hand).
 
-import {Box, Text, useApp, useInput, useWindowSize} from 'ink';
+import {Box, Spacer, Text, useApp, useInput, useWindowSize} from 'ink';
 import {spawn, spawnSync} from 'node:child_process';
 import {homedir} from 'node:os';
 import type React from 'react';
 import {useEffect, useRef, useState} from 'react';
 import {type Bar, type Engine, humanKb, type Item, type Level, SECTIONS, type Task, isOption, itemName, signedKb} from './engine.ts';
 
-const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+// const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+const SPIN = ' ∙○◎●◉⦿◉●◎○∙  ';
+// const SPIN = '–––\\\\|||///';
 const HOME = homedir();
 const SORTS = ['size', 'name', 'created'] as const;
 const MIN_KB = [0, 1024, 10240, 102400, 1048576];
@@ -326,10 +328,11 @@ export function Dashboard({engine}: {engine: Engine}) {
 	);
 	const header = (
 		<Box height={1} flexShrink={0}>
-			<Text bold color="cyan">tmpura </Text>
-			{tabLabel('cleanup', 'Cleanup')}
+			<Text bold color="cyan" >🍤tmpura </Text>
+			<Spacer  />
+			{tabLabel('cleanup', '🧽 Cleanup')}
 			<Text> </Text>
-			{tabLabel('analysis', `Analysis${engine.analyzing ? ` ${spin}` : ''}`)}
+			{tabLabel('analysis', `${engine.analyzing ? `${spin}` : '🔎'} Analysis`)}
 			<Box flexGrow={1} />
 			{engine.dryRun ? <Text color="yellow">dry run · </Text> : null}
 			<Text>free <Text bold>{humanKb(engine.freeNow)}</Text></Text>
