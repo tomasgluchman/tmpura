@@ -1,12 +1,11 @@
-# tmpura
+# 🍤 tmpura
 
-Regular cleanup and maintenance for macOS. A terminal dashboard shows what can be cleaned, how big it
-is and how risky, and lets you choose. A headless mode runs the same cleanup from cron or launchd.
-Your own cleanup tasks are one small bash file each.
+A cleanup and maintenance for macOS. A TUI for humans, CLI for agents, headless mode for cron job.
+Easy to add custom tasks or scan the system with your favourite fellow AI agent.
 
 ## Install
 
-Requires Node.js 22+ and macOS (Linux and Windows: see the [FAQ](#faq)).
+Requires Node.js 22+ and macOS (Linux and Windows will follow: see the [FAQ](#faq)).
 
 ```sh
 npm install -g tmpura
