@@ -1,0 +1,169 @@
+# JSON formats
+
+For scripts and agents. Every command below prints one JSON document on stdout with `--json`;
+progress and errors go to stderr. Every document has `schema` (the format version, now `1`) and
+`kind`. A field may be added in the same schema version; a change that breaks readers raises it.
+
+Exit codes: `0` ok, `1` a scan or an item failed (or the report or log asked for is missing),
+`2` wrong usage, `3` the plan is refused (unknown or expired).
+
+Sizes are in kB (`kb`, `…Kb`); `null` means unknown. Times are ISO 8601 in UTC.
+
+## `tmpura scan --json`
+
+Scans every task; deletes nothing.
+
+```jsonc
+{
+  "schema": 1, "kind": "scan", "tmpura": "0.3.0", "host": "mac.local",
+  "system": {"os": "macOS 15.1 (Darwin 24.1.0)", "platform": "darwin", "arch": "arm64", "cpu": "Apple M3 Pro", "ramGb": 36},
+  "freeKb": 16937276,
+  "tasks": [{
+    "id": "npm_cache",                  // file name without .sh; use it in selections
+    "file": "/…/tasks/npm_cache.sh",
+    "source": "built-in",               // or "user" (~/.config/tmpura/tasks)
+    "title": "npm cache",
+    "section": "caches",                // caches | installs | files | services
+    "recommended": true,                // the task is harmless to run (caches, temp files, old versions)
+    "riskNote": "…",                    // what can go wrong; tell the user
+    "command": "npm cache clean --force",
+    "blockedBy": "",                    // pgrep pattern of an app whose open files are never touched
+    "error": null,                      // why the scan failed; its items may be incomplete
+    "notes": [],                        // remarks of the scan
+    "items": [{
+      "id": "@",                        // a path, "@" (the task's command) or "@<name>" (an option)
+      "label": "",                      // shown instead of the id, if set
+      "kb": 1048576,
+      "recommended": true,
+      "inUse": null,                    // name of the app that has it open: it will not be cleaned
+      "option": false                   // an optional extra command, never selected with its task
+    }]
+  }],
+  "estimate": {                         // the same selection as Ctrl+R and Ctrl+A in the dashboard
+    "recommended": {"items": 8, "kb": 1354036, "unknownSize": 2},
+    "all": {"items": 326, "kb": 11362120, "unknownSize": 5}
+  }
+}
+```
+
+The level `recommended` takes the recommended items that are not in use and not options, from
+tasks whose scan did not fail; `all` takes every item that is not in use.
+
+## `tmpura analyze --json`
+
+Findings tmpura does not act on: disk, memory, processes, large folders, VMs. Read-only.
+
+```jsonc
+{
+  "schema": 1, "kind": "analysis", "tmpura": "0.3.0", "host": "mac.local",
+  "findings": [{
+    "level": "warn",                    // or "info"
+    "title": "Disk: 16.1 GB free of 460.4 GB",
+    "text": ["…"],                      // explanation, one paragraph per entry
+    "command": null,                    // a command the user may run (never run it without asking)
+    "bars": [{"caption": "of 460 GB", "segments": [{"label": "free", "kb": 16937276, "color": "green"}]}],
+    "rows": [{
+      "label": "43.0 %  WindowServer (pid 373)",
+      "value": "kill 373",              // what the dashboard copies
+      "kind": "command",                // "path" or "command"
+      "pid": 373                        // only for "kill <pid>" rows
+    }]
+  }]
+}
+```
+
+## Selection: `tmpura clean --select <file|-> --dry-run`
+
+A JSON array of items from the scan, read from a file or stdin (`-`):
+
+```json
+[{"task": "npm_cache", "id": "@"}, {"task": "downloads_old", "id": "/Users/me/Downloads/old.dmg"}]
+```
+
+The dry run deletes nothing and writes a report and a plan. An item the scan does not find or that
+is in use is skipped, with the reason. A real run needs a plan.
+
+## Plan: `tmpura-<id>.plan.json`
+
+Written by every dry run (dashboard, headless, `clean --select … --dry-run`) next to its reports,
+with the same id. It holds the items the dry run would clean.
+
+```jsonc
+{
+  "schema": 1, "kind": "plan", "id": "20261209-151101",
+  "created": "2026-12-09T14:11:01.000Z", "expires": "2026-12-10T14:11:01.000Z",
+  "user": "me", "host": "mac.local", "tmpura": "0.3.0",
+  "report": "/…/reports/tmpura-20261209-151101.txt",
+  "items": [{
+    "task": "downloads_old", "id": "/Users/me/Downloads/old.dmg", "name": "/Users/me/Downloads/old.dmg",
+    "expectedKb": 812000, "recommended": false, "riskNote": "…",
+    "inode": "16777231:4211802",        // device:inode of a path when planned; null for commands
+    "mtime": "2026-10-01T08:00:00.000Z" // recorded only, not compared
+  }]
+}
+```
+
+`tmpura clean --plan <id>` scans the plan's tasks again and cleans only the plan's items. It skips
+an item that is no longer found, has another inode (replaced) or is in use, with the reason in the
+report. A cache that grew is the same item. A plan older than 24 hours is refused (exit `3`).
+
+## Report: `tmpura-<id>.json`
+
+Every run (real and dry) writes `tmpura-<id>.txt` and `tmpura-<id>.json` with the same data. The
+id is the start time; runs started in the same second get `-2`, `-3`, …
+
+```jsonc
+{
+  "schema": 1, "kind": "report", "id": "20261209-151101", "tmpura": "0.3.0",
+  "started": "…", "finished": "…",
+  "user": {"name": "me", "uid": 501}, "host": "mac.local", "system": {…},   // as in scan
+  "startedBy": {"via": "headless", "terminal": false, "level": "recommended"},
+                                        // via: dashboard | headless | cli | mcp (with "client")
+  "command": ["/…/tmpura", "--headless"],
+  "dryRun": false,
+  "plan": {"executed": null,            // id of the plan this run executed
+           "created": null},            // dry run: {"id", "file"} of the plan it wrote
+  "update": null,                       // a newer tmpura version, if known
+  "summary": {
+    "items": 12, "expectedKb": 2400000,
+    "cleaned": {"items": 10, "expectedKb": 2300000},   // dry run: would be cleaned
+    "failed": 1, "skipped": 1, "stoppedByUser": false,
+    "free": {"beforeKb": 16000000, "afterKb": 18100000, "freedKb": 2100000}
+  },
+  "lowFreed": [],                       // why less space was freed than expected
+  "sudo": [{"task": "…", "command": "sudo …", "warning": "…"}],   // for the user to run; never run them
+  "items": [{
+    "task": "npm_cache", "taskTitle": "npm cache", "id": "@", "name": "npm cache clean --force",
+    "status": "ok",                     // ok (dry run: would be cleaned) | failed | skipped
+    "reason": null,                     // why it failed or was skipped
+    "expectedKb": 1048576,              // size from the scan
+    "freedKb": 1040000,                 // change of free space while it ran; null if it did not run
+    "recommended": true, "riskNote": "…"
+  }],
+  "log": ["== cleanup ==", "…"]
+}
+```
+
+## `tmpura reports --json`
+
+```jsonc
+{
+  "schema": 1, "kind": "reports", "tmpura": "0.3.0", "host": "mac.local", "dir": "/…/reports",
+  "reports": [{                         // newest first
+    "id": "20261209-151101", "txt": "/…/tmpura-20261209-151101.txt",
+    "json": "/…/tmpura-20261209-151101.json",   // null for reports from before 0.3.0
+    "plan": null,                       // path of the plan, if the run wrote one
+    "started": "…", "startedBy": {…}, "dryRun": true, "summary": {…}   // null without a JSON report
+  }]
+}
+```
+
+`tmpura report [<id>|--last] --json` prints one report as above.
+
+## `tmpura log [--date YYYY-MM-DD] --json`
+
+The daily log (default: today, by UTC date), as lines starting with the local time:
+
+```json
+{"schema": 1, "kind": "log", "tmpura": "0.3.0", "host": "mac.local", "date": "2026-12-09", "file": "/…/2026-12-09.log", "lines": ["14:11:01 == scan (free 16.1 GB) =="]}
+```

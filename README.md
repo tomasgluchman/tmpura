@@ -37,6 +37,22 @@ Without a terminal (cron, launchd, a pipe) tmpura always runs headless. Exit cod
 1 = an item or a scan failed, 130 = interrupted. The first Ctrl+C (or SIGTERM) finishes the current
 item and writes the report; a second one quits at once.
 
+**Scripts and agents.** Subcommands give the same data as JSON (`--json`, formats in
+[JSON.md](JSON.md)), and a cleanup that can be reviewed before it runs:
+
+```sh
+tmpura scan --json                        # tasks, items, sizes per level
+tmpura analyze --json                     # analysis findings
+tmpura clean --select items.json --dry-run --json   # plan from [{"task", "id"}, …]
+tmpura clean --plan 20261209-151101       # clean exactly what the plan lists
+tmpura reports | report --last | log      # past runs and the daily log, also with --json
+```
+
+**Plans.** Every dry run (dashboard, headless or `clean --select`) writes a plan of the items it would
+clean and prints its id. `tmpura clean --plan <id>` cleans only those items: one that is gone, was
+replaced by another file or folder (another inode) or is in use now is skipped, with the reason in the
+report. A cache that only grew is the same item. A plan is valid for 24 hours.
+
 **Updates.** The dashboard asks the npm registry for the latest version once a day and shows
 `→ x.y.z available` in the header. The request sends no data; npm sees only your IP address, as with
 any download.
@@ -55,7 +71,9 @@ the report. `TMPURA_NO_UPDATE_CHECK=1` turns the automatic check off.
   they misbehave.
 
 Each task lists its items with size and risk. Deleting is limited to your home folder, never follows
-symlinks, and skips files that an app named by the task has open (*in use*). tmpura never asks for a
+symlinks, and skips files that an app named by the task has open (*in use*). Right before a path is
+cleaned, tmpura checks that it is still the one the scan found: a path that is gone or was replaced
+in between is skipped. tmpura never asks for a
 password: a command that needs root runs only if `sudo` works without one, otherwise the report lists
 it, with a warning, for you to run.
 
@@ -108,10 +126,12 @@ WezTerm, iTerm2 with the setting on).
 
 ## Logs and reports
 
-- **Report:** every run, dry runs and headless runs included, saves a text report to
-  `~/Library/Logs/tmpura/reports/`. It holds the date, user, host and system, the mode, a summary
+- **Report:** every run, dry runs and headless runs included, saves a report to
+  `~/Library/Logs/tmpura/reports/`, as text and as JSON with the same data. It holds the date, user,
+  host and system, how the run was started (dashboard, headless, CLI) and its plan, a summary
   (selected, cleaned, failed, skipped, free space before and after), failures, commands that need
-  sudo, and the full log. The dashboard offers to open it when the run ends.
+  sudo, every item with its size, status and risk, and the full log. The dashboard offers to open it
+  when the run ends. A dry run also writes its plan there. `tmpura reports` lists them.
 - **Daily log:** real runs append to `~/Library/Logs/tmpura/YYYY-MM-DD.log`.
 
 The freed space is measured as the change of free disk space. When clearly less is freed than
@@ -216,6 +236,6 @@ npm run typecheck
 npm run build                 # dist/, used by the `tmpura` bin
 ```
 
-`src/engine.ts` loads, scans and runs tasks; `src/dashboard.tsx` is the Ink UI; `src/headless.ts` is
-the mode without UI. Each task is a small bash script in `tasks/`; the protocol, variables and helpers
+`src/engine.ts` loads, scans and runs tasks and writes reports; `src/dashboard.tsx` is the Ink UI;
+`src/headless.ts` is the mode without UI; `src/cli.ts` the subcommands; `src/plan.ts` plans. Each task is a small bash script in `tasks/`; the protocol, variables and helpers
 are documented in [`lib/task.sh`](lib/task.sh).

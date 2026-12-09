@@ -30,7 +30,8 @@
     "dist",
     "lib",
     "tasks",
-    "TASKS.md"
+    "TASKS.md",
+    "JSON.md"
   ],
   "engines": {
     "node": ">=22"
