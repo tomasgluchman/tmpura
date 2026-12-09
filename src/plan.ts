@@ -33,6 +33,8 @@ export function loadPlan(id: string): Plan {
 	} catch (e) {
 		throw new Error(`plan ${id} cannot be read: ${(e as Error).message}`);
 	}
+	if (!Array.isArray(plan?.items) || !plan.items.every(w => typeof w?.task === 'string' && typeof w?.id === 'string'))
+		throw new Error(`plan ${id} is not valid: "items" must be a list of {"task", "id", …}`);
 	const age = Date.now() - Date.parse(plan.created);
 	if (!(age < PLAN_HOURS * 3600 * 1000))
 		throw new Error(`plan ${id} has expired: it was made ${plan.created}, and a plan is valid for ${PLAN_HOURS} hours. Make a new one with a dry run.`);
