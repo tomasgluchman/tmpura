@@ -5,7 +5,8 @@ progress and errors go to stderr. Every document has `schema` (the format versio
 `kind`. A field may be added in the same schema version; a change that breaks readers raises it.
 
 Exit codes: `0` ok, `1` a scan or an item failed (or the report or log asked for is missing),
-`2` wrong usage, `3` the plan is refused (unknown or expired).
+`2` wrong usage, `3` the plan is refused (unknown, invalid or expired), `130` the run was cut short
+by a second Ctrl+C or SIGTERM (the report is still written).
 
 Sizes are in kB (`kb`, `…Kb`); `null` means unknown. Times are ISO 8601 in UTC.
 
@@ -110,7 +111,10 @@ report. A cache that grew is the same item. A plan older than 24 hours is refuse
 ## Report: `tmpura-<id>.json`
 
 Every run (real and dry) writes `tmpura-<id>.txt` and `tmpura-<id>.json` with the same data. The
-id is the start time; runs started in the same second get `-2`, `-3`, …
+id is the start time; runs started in the same second get `-2`, `-3`, … When a headless run selects
+nothing (`--level none`, or nothing to clean), it writes a scan-only report instead: `scanOnly` is
+true, `items` are what the scan found (status `found`), `findings` holds the analysis, and there is
+no plan and no log.
 
 ```jsonc
 {
@@ -121,20 +125,26 @@ id is the start time; runs started in the same second get `-2`, `-3`, …
                                         // via: dashboard | headless | cli | mcp (with "client")
   "command": ["/…/tmpura", "--headless"],
   "dryRun": false,
+  "scanOnly": false,
   "plan": {"executed": null,            // id of the plan this run executed
            "created": null},            // dry run: {"id", "file"} of the plan it wrote
   "update": null,                       // a newer tmpura version, if known
   "summary": {
     "items": 12, "expectedKb": 2400000,
     "cleaned": {"items": 10, "expectedKb": 2300000},   // dry run: would be cleaned
-    "failed": 1, "skipped": 1, "stoppedByUser": false,
+    "recommended": {"items": 11, "expectedKb": 2350000},
+    "failed": 1, "skipped": 1, "interrupted": 0, "stoppedByUser": false,
     "free": {"beforeKb": 16000000, "afterKb": 18100000, "freedKb": 2100000}
   },
   "lowFreed": [],                       // why less space was freed than expected
   "sudo": [{"task": "…", "command": "sudo …", "warning": "…"}],   // for the user to run; never run them
+  "scanErrors": [{"task": "…", "title": "…", "error": "…"}],
+  "findings": null,                     // scan-only: the analysis findings, as in analyze
   "items": [{
     "task": "npm_cache", "taskTitle": "npm cache", "id": "@", "name": "npm cache clean --force",
-    "status": "ok",                     // ok (dry run: would be cleaned) | failed | skipped
+    "status": "ok",                     // ok (dry run: would be cleaned) | failed | skipped | interrupted
+                                        // (the task ended during the item: it may be partly cleaned,
+                                        // running it again is safe) | found (scan-only)
     "reason": null,                     // why it failed or was skipped
     "expectedKb": 1048576,              // size from the scan
     "freedKb": 1040000,                 // change of free space while it ran; null if it did not run
@@ -153,7 +163,8 @@ id is the start time; runs started in the same second get `-2`, `-3`, …
     "id": "20261209-151101", "txt": "/…/tmpura-20261209-151101.txt",
     "json": "/…/tmpura-20261209-151101.json",   // null for reports from before 0.3.0
     "plan": null,                       // path of the plan, if the run wrote one
-    "started": "…", "startedBy": {…}, "dryRun": true, "summary": {…}   // null without a JSON report
+    "started": "…", "startedBy": {…}, "dryRun": true, "scanOnly": false, "summary": {…}
+                                        // null without a JSON report
   }]
 }
 ```

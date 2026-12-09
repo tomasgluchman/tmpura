@@ -33,8 +33,12 @@ tmpura upgrade               # installs it (npm install -g)
 ```
 
 Without a terminal (cron, launchd, a pipe) tmpura always runs headless. Exit code: 0 = done,
-1 = an item or a scan failed, 130 = interrupted. The first Ctrl+C (or SIGTERM) finishes the current
-item and writes the report; a second one quits at once.
+1 = an item or a scan failed or was interrupted, 130 = cut short by a second Ctrl+C. The first Ctrl+C
+(or SIGTERM) finishes the current item and writes the report; a second one ends the current item at
+once (marked *interrupted*: it may be partly cleaned, and running it again is safe) and still writes
+the report; a third one quits at once. A task that exceeds its time limit is ended the same way.
+When nothing is selected (`--level none`), headless mode writes a scan-only report: what was found,
+scan errors and the analysis.
 
 **Scripts and agents.** Subcommands give the same data as JSON (`--json`, formats in
 [JSON.md](JSON.md)), and a cleanup that can be reviewed before it runs:
