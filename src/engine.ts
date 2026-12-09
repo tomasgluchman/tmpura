@@ -27,8 +27,8 @@ export interface Item {
 	inode: string | null; // "<device>:<inode>" at the scan, for paths only: the run skips a path that has another one now
 	mtime: number | null; // ms, for paths only (recorded, not compared: a cache that grew is still the same item)
 	selected: boolean;
-	status: 'pending' | 'ok' | 'err' | 'skipped';
-	error?: string; // why it failed or was skipped
+	status: 'pending' | 'ok' | 'err' | 'skipped' | 'interrupted'; // interrupted: the script ended during the item, which may be half done
+	error?: string; // why it failed, was skipped or interrupted
 	freedKb?: number; // change of free space while it ran
 }
 
@@ -98,6 +98,27 @@ export const freeKb = () => {
 export const isOption = (i: Item) => i.id.startsWith('@') && i.id !== '@';
 export const itemName = (t: Task, i: Item) => i.label || (i.id === '@' ? t.command || t.title : i.id);
 export const signedKb = (kb: number) => (kb < 0 ? `−${humanKb(-kb)}` : `+${humanKb(kb)}`);
+
+/** Analysis findings as plain lines. */
+export const blockLines = (blocks: Block[]) => blocks.flatMap(b => [
+	`${b.level === 'warn' ? '!' : '•'} ${b.title}`,
+	...b.bars.map(bar => `    ${bar.segments.map(x => `${x.label} ${humanKb(x.kb)}`).join(' · ')} (${bar.caption})`),
+	...(b.command ? [`    $ ${b.command}`] : []),
+	...b.rows.map(r => `    ${r.label}`),
+]);
+
+/** Analysis findings for JSON (JSON.md). */
+export const findingsJson = (blocks: Block[]) => blocks.map(b => ({
+	level: b.level,
+	title: b.title,
+	text: b.text,
+	command: b.command || null,
+	bars: b.bars,
+	rows: b.rows.map(r => {
+		const pid = /^kill (\d+)$/.exec(r.copy)?.[1];
+		return {label: r.label.trim(), value: r.copy, kind: r.copy.startsWith('/') ? 'path' : 'command', ...(pid ? {pid: Number(pid)} : {})};
+	}),
+}));
 
 export const humanKb = (kb: number | null) => {
 	if (kb === null) return '?';
@@ -446,6 +467,7 @@ export class Engine {
 					proc.stdin.end();
 				};
 				let freeAtItem = freeKb();
+				let inProgress: Item | undefined; // started, no result yet
 				const {timedOut} = await runScript(t.file, ['run'], t.timeout, ([kind, a = '', b = '']) => {
 					const item = byId.get(a);
 					const name = item ? itemName(t, item) : a;
@@ -456,6 +478,7 @@ export class Engine {
 					}
 					else if (kind === 'start' && item) {
 						this.current = {task: t, item};
+						inProgress = item;
 						freeAtItem = freeKb();
 					} else if (kind === 'ok' && item) {
 						this.freeNow = freeKb();
@@ -476,6 +499,11 @@ export class Engine {
 					feed();
 				});
 				if (timedOut) this.note(`    ! stopped: exceeded ${t.timeout} s`);
+				if (inProgress?.status === 'pending') {
+					const why = timedOut ? `the task exceeded ${t.timeout} s` : 'the task script ended';
+					Object.assign(inProgress, {status: 'interrupted', error: `${why} during this item; it may be partly cleaned`});
+					this.note(`    ! ${itemName(t, inProgress)}: interrupted, ${inProgress.error}`);
+				}
 			}
 			// Without stop(), an item left pending means the script died or timed out.
 			if (!this.stopping) for (const i of items) if (i.status === 'pending') Object.assign(i, {status: 'err', error: 'not run'});
@@ -510,14 +538,28 @@ export class Engine {
 		}
 	}
 
+	/** Nothing selected, so nothing runs: a scan-only report of what the scan found, scan errors and the analysis findings. */
+	reportScan(origin: Origin) {
+		Object.assign(this, {runLog: [], sudo: [], why: [], planFile: '', planId: '', stopping: false});
+		this.freeAtRun = this.freeNow = freeKb();
+		try {
+			this.reportFile = this.writeReport(origin, new Date(), this.tasks.flatMap(t => t.items), '', true);
+			this.note(`report (scan only, nothing cleaned): ${this.reportFile}`);
+		} catch (e) {
+			this.reportFile = '';
+			this.note(`! report not saved: ${(e as Error).message}`);
+		}
+	}
+
 	taskOf = (i: Item) => this.tasks.find(t => t.items.includes(i))!;
 
 	/**
 	 * Writes the run as a text and a JSON report with the same data (JSON.md): who, when, on what system,
 	 * the summary, every item and the full log. A dry run also writes a plan of the items it would clean.
+	 * scanOnly: nothing ran; items are what the scan found, and the analysis findings are added.
 	 * Returns the text report's path.
 	 */
-	private writeReport(origin: Origin, started: Date, items: Item[], plan: string) {
+	private writeReport(origin: Origin, started: Date, items: Item[], plan: string, scanOnly = false) {
 		const pad = (n: number) => String(n).padStart(2, '0');
 		const stamp = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 		const finished = new Date();
@@ -527,6 +569,9 @@ export class Engine {
 		const ok = items.filter(i => i.status === 'ok');
 		const failed = items.filter(i => i.status === 'err');
 		const skipped = items.filter(i => i.status === 'skipped' || i.status === 'pending');
+		const interrupted = items.filter(i => i.status === 'interrupted');
+		const recommended = items.filter(i => i.recommended);
+		const scanErrors = this.tasks.filter(t => t.error).map(t => ({task: t.id, title: t.title, error: t.error!}));
 		const freed = this.freeNow - this.freeAtRun;
 
 		mkdirSync(REPORT_DIR, {recursive: true});
@@ -542,7 +587,7 @@ export class Engine {
 			}
 		}
 		const file = (ext: string) => join(REPORT_DIR, `tmpura-${id}.${ext}`);
-		const planFile = this.dryRun ? file('plan.json') : '';
+		const planFile = this.dryRun && !scanOnly ? file('plan.json') : '';
 
 		const entries = items.map(i => {
 			const t = this.taskOf(i);
@@ -551,8 +596,8 @@ export class Engine {
 				taskTitle: t.title,
 				id: i.id,
 				name: itemName(t, i),
-				status: i.status === 'err' ? 'failed' : i.status === 'pending' ? 'skipped' : i.status,
-				reason: i.status === 'pending' ? 'stopped by the user' : i.error ?? null,
+				status: scanOnly ? 'found' : i.status === 'err' ? 'failed' : i.status === 'pending' ? 'skipped' : i.status,
+				reason: scanOnly ? (i.inUse ? `in use by ${i.inUse}` : null) : i.status === 'pending' ? 'stopped by the user' : i.error ?? null,
 				expectedKb: i.kb,
 				freedKb: i.freedKb ?? null,
 				recommended: i.recommended,
@@ -572,28 +617,34 @@ export class Engine {
 			startedBy: origin,
 			command: process.argv.slice(1),
 			dryRun: this.dryRun,
+			scanOnly,
 			plan: {executed: plan || null, created: planFile ? {id, file: planFile} : null},
 			update: this.update ?? null,
 			summary: {
 				items: items.length,
 				expectedKb: sum(items),
 				cleaned: {items: ok.length, expectedKb: sum(ok)},
+				recommended: {items: recommended.length, expectedKb: sum(recommended)},
 				failed: failed.length,
 				skipped: skipped.length,
+				interrupted: interrupted.length,
 				stoppedByUser: this.stopping,
 				free: {beforeKb: this.freeAtRun, afterKb: this.freeNow, freedKb: freed},
 			},
 			lowFreed: this.why,
 			sudo: this.sudo,
+			scanErrors,
+			findings: scanOnly ? findingsJson(this.blocks) : null,
 			items: entries,
 			log: this.runLog,
 		};
 
 		const byTask = this.tasks.filter(t => items.some(i => t.items.includes(i)));
-		const word = {ok: this.dryRun ? 'would clean' : 'cleaned', failed: 'failed', skipped: 'skipped'} as Record<string, string>;
+		const word = {ok: this.dryRun ? 'would clean' : 'cleaned', failed: 'failed', skipped: 'skipped', interrupted: 'interrupted', found: 'found'} as Record<string, string>;
+		const title = scanOnly ? 'tmpura scan report: nothing was selected, nothing cleaned' : 'tmpura cleanup report';
 		const lines = [
-			'tmpura cleanup report',
-			'=====================',
+			title,
+			'='.repeat(title.length),
 			`Started:     ${stamp(started)}`,
 			`Finished:    ${stamp(finished)}`,
 			`User:        ${user.username} (uid ${user.uid})`,
@@ -608,11 +659,20 @@ export class Engine {
 			'',
 			'Summary',
 			'-------',
-			`Items:       ${items.length}, ~${humanKb(sum(items))} expected`,
-			`${this.dryRun ? 'Would clean:' : 'Cleaned:    '} ${ok.length} items, ~${humanKb(sum(ok))} expected`,
-			`Failed:      ${failed.length}`,
-			`Skipped:     ${skipped.length}${this.stopping ? ' (stopped by the user)' : ''}`,
-			`Free space:  ${humanKb(this.freeAtRun)} before, ${humanKb(this.freeNow)} after (freed ${humanKb(Math.max(0, freed))} measured)`,
+			...(scanOnly ? [
+				`Found:       ${items.length} items, ~${humanKb(sum(items))}`,
+				`Recommended: ${recommended.length} items, ~${humanKb(sum(recommended))}`,
+				`Free space:  ${humanKb(this.freeNow)}`,
+			] : [
+				`Items:       ${items.length}, ~${humanKb(sum(items))} expected`,
+				`${this.dryRun ? 'Would clean:' : 'Cleaned:    '} ${ok.length} items, ~${humanKb(sum(ok))} expected`,
+				`Failed:      ${failed.length}`,
+				`Skipped:     ${skipped.length}${this.stopping ? ' (stopped by the user)' : ''}`,
+				...(interrupted.length ? [`Interrupted: ${interrupted.length} (may be partly cleaned; running them again is safe)`] : []),
+				`Free space:  ${humanKb(this.freeAtRun)} before, ${humanKb(this.freeNow)} after (freed ${humanKb(Math.max(0, freed))} measured)`,
+			]),
+			...(scanErrors.length ? ['', 'Scan errors', '-----------', ...scanErrors.map(e => `${e.title} [${e.task}]: ${e.error}`)] : []),
+			...(scanOnly && this.blocks.length ? ['', 'Analysis', '--------', ...blockLines(this.blocks)] : []),
 			...(this.why.length ? ['', 'Why less space was freed than expected', '--------------------------------------', ...this.why.map(w => `- ${w}`)] : []),
 			...(failed.length ? ['', 'Failures', '--------', ...failed.map(i => `${itemName(this.taskOf(i), i)}: ${i.error}`)] : []),
 			...(this.sudo.length ? [
@@ -630,10 +690,7 @@ export class Engine {
 				...entries.filter(e => e.task === t.id).map(e =>
 					`  ${word[e.status].padEnd(11)} ${humanKb(e.expectedKb).padStart(8)}  ${e.name}${e.reason ? `: ${e.reason}` : ''}`),
 			]),
-			'',
-			'Log',
-			'---',
-			...this.runLog,
+			...(scanOnly ? [] : ['', 'Log', '---', ...this.runLog]),
 			'',
 		];
 

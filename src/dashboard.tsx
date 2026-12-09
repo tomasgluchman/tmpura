@@ -400,7 +400,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 				<Box width={13} flexShrink={0} justifyContent="flex-end">{tag([o])}</Box>
 				<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{o.status === 'pending' && o.kb !== null ? humanKb(o.kb) : ''}</Text></Box>
 				<Box width={24} flexShrink={0} justifyContent="flex-end">
-					{o.status === 'ok' ? <Text color="green">✓</Text> : o.status === 'err' ? <Text color="red">✗ {o.error}</Text> : o.status === 'skipped' ? <Text color="yellow">– {o.error}</Text> : <Text dimColor>option</Text>}
+					{o.status === 'ok' ? <Text color="green">✓</Text> : o.status === 'err' ? <Text color="red">✗ {o.error}</Text> : o.status === 'skipped' ? <Text color="yellow">– {o.error}</Text> : o.status === 'interrupted' ? <Text color="red">! interrupted</Text> : <Text dimColor>option</Text>}
 				</Box>
 			</Box>
 		);
@@ -458,7 +458,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 								<Text bold={n === itemCursor} wrap="truncate-start">{i.id.startsWith('@') ? itemName(task, i) : tilde(i.id)}</Text>
 							</Box>
 							<Box width={3} flexShrink={0} justifyContent="flex-end">
-								{i.status === 'ok' ? <Text color="green">✓</Text> : i.status === 'err' ? <Text color="red">✗</Text> : i.status === 'skipped' ? <Text color="yellow">–</Text> : <Text> </Text>}
+								{i.status === 'ok' ? <Text color="green">✓</Text> : i.status === 'err' ? <Text color="red">✗</Text> : i.status === 'skipped' ? <Text color="yellow">–</Text> : i.status === 'interrupted' ? <Text color="red">!</Text> : <Text> </Text>}
 							</Box>
 						</Box>
 					);
@@ -506,7 +506,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 	const scroll = Math.min(logScroll, maxScroll);
 	const count = (status: Item['status']) => runItems.current.filter(i => i.status === status).length;
 	const skipped = count('pending') + count('skipped'); // stopped by the user, or changed or in use at run time
-	const doneColor = count('err') || skipped ? 'yellow' : 'green';
+	const doneColor = count('err') || count('interrupted') || skipped ? 'yellow' : 'green';
 	const measured = engine.freeNow - engine.freeAtRun;
 	const secs = Math.round((engine.runEnded - engine.runStarted) / 1000);
 	const duration = secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`;
@@ -529,7 +529,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 				<Box flexGrow={1} flexShrink={1}>
 					<Text bold wrap="truncate-end">
 						{phase === 'finished'
-							? <Text color={doneColor}>Finished{engine.dryRun ? ' (dry run)' : ''}: {count('ok')} {engine.dryRun ? 'would be cleaned' : 'cleaned'}, {count('err')} failed{skipped ? `, ${skipped} skipped` : ''}</Text>
+							? <Text color={doneColor}>Finished{engine.dryRun ? ' (dry run)' : ''}: {count('ok')} {engine.dryRun ? 'would be cleaned' : 'cleaned'}, {count('err')} failed{count('interrupted') ? `, ${count('interrupted')} interrupted` : ''}{skipped ? `, ${skipped} skipped` : ''}</Text>
 							: engine.stopping ? <Text color="yellow">{spin} Stopping after the current item…</Text>
 							: now ? <>{spin} Task {runTasks.indexOf(now.task) + 1}/{runTasks.length}: {now.task.title}</> : `${spin} Starting…`}
 					</Text>
@@ -555,7 +555,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 			{phase === 'finished' ? (
 				<Box flexDirection="column" alignItems="center" flexShrink={0} borderStyle="double" borderColor={doneColor}>
 					<Box flexDirection="column" width={Math.min(110, columns - 10)} marginBottom={1}>
-						{stat('Items', <>{countItems(runItems.current.length)} selected · <Text color="green">{count('ok')} {engine.dryRun ? 'would be cleaned' : 'cleaned'}</Text>{count('err') ? <Text color="red"> · {count('err')} failed</Text> : ''}{skipped ? <Text color="yellow"> · {skipped} skipped</Text> : ''}</>)}
+						{stat('Items', <>{countItems(runItems.current.length)} selected · <Text color="green">{count('ok')} {engine.dryRun ? 'would be cleaned' : 'cleaned'}</Text>{count('err') ? <Text color="red"> · {count('err')} failed</Text> : ''}{count('interrupted') ? <Text color="red"> · {count('interrupted')} interrupted (may be partly cleaned)</Text> : ''}{skipped ? <Text color="yellow"> · {skipped} skipped</Text> : ''}</>)}
 						{stat('Expected', <><Text bold>~{humanKb(kbOf(runItems.current.filter(i => i.status === 'ok')))}</Text> from the {engine.dryRun ? 'items that would be cleaned' : 'cleaned items'}<Text dimColor> (sizes from the scan; ~{humanKb(kbOf(runItems.current))} selected in total)</Text></>)}
 						{stat('Freed', engine.dryRun ? <Text dimColor>nothing: dry run</Text> : <><Text bold color={measured >= 0.5 * kbOf(runItems.current.filter(i => i.status === 'ok')) ? 'green' : 'yellow'}>{signedKb(measured)}</Text> free space measured<Text dimColor> ({humanKb(engine.freeAtRun)} → {humanKb(engine.freeNow)})</Text></>)}
 						{engine.why.length ? stat('Why less', <Text color="yellow">{engine.why[0]}</Text>, 2) : null}
@@ -578,7 +578,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		<>
 			<Text bold wrap="truncate-start">{item.id.startsWith('@') ? itemName(task, item) : tilde(item.id)}</Text>
 			{item.inUse ? <Text color="yellow">in use by {item.inUse}: quit it to clean this item</Text> : null}
-			{item.error ? <Text color={item.status === 'skipped' ? 'yellow' : 'red'} wrap="truncate-end">{item.status === 'skipped' ? 'skipped' : 'error'}: {item.error}</Text> : null}
+			{item.error ? <Text color={item.status === 'skipped' ? 'yellow' : 'red'} wrap="truncate-end">{item.status === 'skipped' || item.status === 'interrupted' ? item.status : 'error'}: {item.error}</Text> : null}
 			{task.riskNote ? <Text color="yellow" wrap="truncate-end">risk: {task.riskNote}</Text> : null}
 		</>
 	) : runFocused ? (

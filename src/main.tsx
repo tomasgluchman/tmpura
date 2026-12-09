@@ -38,7 +38,7 @@ const usage = (code: number) => {
 		'       tmpura reports [--json]                 list the reports',
 		'       tmpura report [<id>|--last] [--json]    print a report (default: the last one)',
 		'       tmpura log [--date YYYY-MM-DD] [--json] print the daily log (default: today, UTC)',
-		'       exit codes: 0 ok, 1 something failed, 2 wrong usage, 3 plan refused (unknown or expired)',
+		'       exit codes: 0 ok, 1 something failed, 2 wrong usage, 3 plan refused (unknown, invalid or expired), 130 cut short',
 		'',
 		`your tasks     ${PATHS.userTasks}/*.sh (loaded at start; how to write one: ${PATHS.guide})`,
 		`task base      ${PATHS.lib}/task.sh (TMPURA_LIB)`,

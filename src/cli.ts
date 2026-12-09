@@ -1,12 +1,13 @@
 // Subcommands for scripts and agents: scan, analyze, clean, reports, report, log. Results go to stdout,
 // as JSON with --json (formats: JSON.md); progress goes to stderr. Exit codes: 0 ok, 1 a scan or an item
-// failed (or the report or log is missing), 2 wrong usage, 3 the plan is refused.
+// failed or was interrupted (or the report or log is missing), 2 wrong usage, 3 the plan is refused,
+// 130 the run was cut short by a second signal.
 
 import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import {hostname} from 'node:os';
 import {join} from 'node:path';
-import {Engine, humanKb, isOption, type Item, type Level, LOG_DIR, REPORT_DIR, SCHEMA, SECTIONS, systemInfo, type Task, VERSION} from './engine.ts';
-import {blockLines, stopOnSignal} from './headless.ts';
+import {blockLines, Engine, findingsJson, humanKb, isOption, type Item, type Level, LOG_DIR, REPORT_DIR, SCHEMA, SECTIONS, systemInfo, type Task, VERSION} from './engine.ts';
+import {stopOnSignal} from './headless.ts';
 import {ID, loadPlan, readSelection, select, type Wanted} from './plan.ts';
 import {cachedUpdate} from './update.ts';
 
@@ -103,18 +104,7 @@ async function analyze(json: boolean) {
 		await write(`${blockLines(engine.blocks).join('\n')}\n`);
 		return 0;
 	}
-	const findings = engine.blocks.map(b => ({
-		level: b.level,
-		title: b.title,
-		text: b.text,
-		command: b.command || null,
-		bars: b.bars,
-		rows: b.rows.map(r => {
-			const pid = /^kill (\d+)$/.exec(r.copy)?.[1];
-			return {label: r.label.trim(), value: r.copy, kind: r.copy.startsWith('/') ? 'path' : 'command', ...(pid ? {pid: Number(pid)} : {})};
-		}),
-	}));
-	await print({...header('analysis'), findings});
+	await print({...header('analysis'), findings: findingsJson(engine.blocks)});
 	return 0;
 }
 
@@ -132,7 +122,7 @@ async function clean(o: Options) {
 	}
 	const out = (line: string) => (o.json ? console.error : console.log)(line);
 	const engine = new Engine(() => {}, {dryRun: o.dryRun, onLog: out});
-	stopOnSignal(engine);
+	const cutShort = stopOnSignal(engine);
 	await engine.load();
 	engine.tasks = engine.tasks.filter(t => wanted.some(w => w.task === t.id)); // scan only what is needed
 	await engine.scan();
@@ -141,7 +131,8 @@ async function clean(o: Options) {
 	await engine.run({via: 'cli'}, skipped, o.plan ?? '');
 	if (!engine.reportFile) return 1;
 	if (o.json) await write(readFileSync(engine.reportFile.replace(/\.txt$/, '.json'), 'utf8'));
-	return engine.tasks.some(t => t.error || t.items.some(i => i.status === 'err')) ? 1 : 0;
+	if (cutShort()) return 130;
+	return engine.tasks.some(t => t.error || t.items.some(i => i.status === 'err' || i.status === 'interrupted')) ? 1 : 0;
 }
 
 // ---------- reports, report, log ----------
@@ -174,13 +165,14 @@ async function reports(json: boolean) {
 			started: r?.started ?? null,
 			startedBy: r?.startedBy ?? null,
 			dryRun: r?.dryRun ?? null,
+			scanOnly: r?.scanOnly ?? null,
 			summary: r?.summary ?? null,
 		};
 	});
 	if (json) await print({...header('reports'), dir: REPORT_DIR, reports: list});
 	else for (const r of list) {
 		const s = r.summary;
-		await write(`${r.id}  ${r.dryRun ? 'dry run' : r.dryRun === false ? 'cleanup' : '       '}  ${s ? `${s.cleaned.items}/${s.items} items, ~${humanKb(s.cleaned.expectedKb)}${s.failed ? `, ${s.failed} failed` : ''}` : '(text only)'}${r.plan ? '  [plan]' : ''}\n`);
+		await write(`${r.id}  ${r.scanOnly ? 'scan   ' : r.dryRun ? 'dry run' : r.dryRun === false ? 'cleanup' : '       '}  ${r.scanOnly ? `${s.items} items found, ~${humanKb(s.expectedKb)}` : s ? `${s.cleaned.items}/${s.items} items, ~${humanKb(s.cleaned.expectedKb)}${s.failed ? `, ${s.failed} failed` : ''}` : '(text only)'}${r.plan ? '  [plan]' : ''}\n`);
 	}
 	return 0;
 }

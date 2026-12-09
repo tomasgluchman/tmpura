@@ -1,38 +1,37 @@
 // Run without UI (cron/launchd): runs the items of the chosen level and prints progress to stdout.
 
-import {type Block, Engine, humanKb, killScripts, type Level, VERSION} from './engine.ts';
+import {blockLines, Engine, humanKb, killScripts, type Level, VERSION} from './engine.ts';
 import {cachedUpdate} from './update.ts';
 
-/** Analysis findings as plain lines. */
-export const blockLines = (blocks: Block[]) => blocks.flatMap(b => [
-	`${b.level === 'warn' ? '!' : '•'} ${b.title}`,
-	...b.bars.map(bar => `    ${bar.segments.map(x => `${x.label} ${humanKb(x.kb)}`).join(' · ')} (${bar.caption})`),
-	...(b.command ? [`    $ ${b.command}`] : []),
-	...b.rows.map(r => `    ${r.label}`),
-]);
-
 /**
- * Ctrl+C or kill: the first one finishes the current item and writes the report, a second one ends at once.
+ * Ctrl+C or kill during a run: the first one finishes the current item, the second ends it at once (it is
+ * marked interrupted); both still write the report. A third one, or one outside a run, quits at once.
  * (Task scripts run in their own process groups, so the signal does not reach them.)
+ * Returns a check: true if the run was cut short (exit code 130).
  */
 export function stopOnSignal(engine: Engine) {
-	let stopping = false;
+	let signals = 0;
 	const onSignal = () => {
-		if (engine.running && !stopping) {
-			stopping = true;
-			engine.note('== interrupted: stopping after the current item (again to quit now) ==');
+		signals++;
+		if (engine.running && signals === 1) {
+			engine.note('== interrupted: stopping after the current item (again to end it now) ==');
 			return engine.stop();
+		}
+		if (engine.running && signals === 2) {
+			engine.note('== interrupted again: ending the current item now, then the report (again to quit at once) ==');
+			return killScripts();
 		}
 		killScripts();
 		process.exit(130);
 	};
 	process.on('SIGINT', onSignal);
 	process.on('SIGTERM', onSignal);
+	return () => signals > 1;
 }
 
 export async function headless(level: Level, dryRun: boolean) {
 	const engine = new Engine(() => {}, {dryRun, onLog: line => console.log(line)});
-	stopOnSignal(engine);
+	const cutShort = stopOnSignal(engine);
 	await engine.load();
 	await Promise.all([engine.scan(), engine.analyze()]);
 
@@ -49,10 +48,13 @@ export async function headless(level: Level, dryRun: boolean) {
 	engine.select(level);
 	const selected = engine.selected();
 	engine.note(`selected ${selected.length} item(s) (${level}), ~${humanKb(selected.reduce((s, i) => s + (i.kb ?? 0), 0))}`);
-	if (selected.length) await engine.run({via: 'headless', terminal: Boolean(process.stdin.isTTY), level});
+	const origin = {via: 'headless', terminal: Boolean(process.stdin.isTTY), level} as const;
+	if (selected.length) await engine.run(origin);
+	else engine.reportScan(origin);
 
 	const open = engine.tasks.filter(t => t.items.some(i => i.status === 'pending' && !i.inUse));
 	if (open.length) engine.note(`left for review: ${open.map(t => t.id).join(', ')}`);
-	// Failed items and failed scans both count: a scan that failed may have hidden what needed cleaning.
-	return engine.tasks.some(t => t.error || t.items.some(i => i.status === 'err')) ? 1 : 0;
+	if (cutShort()) return 130;
+	// Failed or interrupted items and failed scans count: a scan that failed may have hidden what needed cleaning.
+	return engine.tasks.some(t => t.error || t.items.some(i => i.status === 'err' || i.status === 'interrupted')) ? 1 : 0;
 }
