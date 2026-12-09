@@ -12,11 +12,13 @@ Requires Node.js 22+ and macOS (Linux and Windows: see the [FAQ](#faq)).
 npm install -g tmpura
 ```
 
-| How | Command | When |
-|---|---|---|
-| npm | `npm install -g tmpura` | Regular use and scheduled runs. Update with `tmpura upgrade`. |
-| npx | `npx tmpura --dry-run` | To try it without installing. Not for cron: every run checks for or downloads the package, and the version can change underneath. |
-| Source | see [Development](#development) | To change tmpura itself. |
+Or try without installing:
+
+```sh
+npx tmpura --dry-run
+```
+
+To run from source see [Development](#development)
 
 ## Use
 
