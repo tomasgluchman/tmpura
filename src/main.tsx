@@ -6,6 +6,7 @@
 //   tmpura --headless [--level none|recommended|all]
 //                              no UI (cron/launchd): cleans items up to the level (default recommended)
 //   tmpura --dry-run          deletes nothing, shows what would be done (combines with the above)
+//   tmpura update | upgrade   check for a newer version and print how to update | also install it
 //
 // Without a terminal (stdout is not a TTY) it always runs headless.
 // Log: ~/Library/Logs/tmpura/YYYY-MM-DD.log
@@ -15,10 +16,14 @@ import {parseArgs} from 'node:util';
 import {Dashboard} from './dashboard.tsx';
 import {Engine, killScripts, type Level, LEVELS, PATHS} from './engine.ts';
 import {headless} from './headless.ts';
+import {updateCommand} from './update.ts';
 
 const usage = (code: number) => {
 	const text = [
 		'usage: tmpura [--headless] [--level none|recommended|all] [--dry-run]',
+		'       tmpura update     check for a newer version (the dashboard checks once a day;',
+		'                         TMPURA_NO_UPDATE_CHECK=1 turns that off)',
+		'       tmpura upgrade    install the newer version (npm install -g)',
 		'',
 		`your tasks     ${PATHS.userTasks}/*.sh (loaded at start; how to write one: ${PATHS.guide})`,
 		`task base      ${PATHS.lib}/task.sh (TMPURA_LIB)`,
@@ -29,9 +34,10 @@ const usage = (code: number) => {
 	process.exit(code);
 };
 
-let values;
+let values, positionals;
 try {
-	({values} = parseArgs({
+	({values, positionals} = parseArgs({
+		allowPositionals: true,
 		options: {
 			headless: {type: 'boolean', default: false},
 			level: {type: 'string', default: 'recommended'},
@@ -43,6 +49,12 @@ try {
 	usage(2);
 }
 if (values!.help) usage(0);
+const [command, ...extra] = positionals!;
+if (command === 'update' || command === 'upgrade') {
+	if (extra.length) usage(2);
+	process.exit(await updateCommand(command === 'upgrade'));
+}
+if (command) usage(2);
 if (!LEVELS.includes(values!.level as Level)) usage(2);
 const dryRun = values!['dry-run'];
 

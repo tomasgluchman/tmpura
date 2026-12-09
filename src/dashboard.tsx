@@ -5,6 +5,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {homedir} from 'node:os';
 import type React from 'react';
 import {useEffect, useRef, useState} from 'react';
+import {autoCheckOff, fetchLatest, isNewer} from './update.ts';
 import {type Bar, type Engine, humanKb, type Item, type Level, SECTIONS, type Task, VERSION, isOption, itemName, signedKb} from './engine.ts';
 
 // const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
@@ -140,6 +141,10 @@ export function Dashboard({engine}: {engine: Engine}) {
 		const busy = () => !engine.tasks.length || engine.analyzing || engine.tasks.some(t => t.state === 'scanning' || t.state === 'running');
 		const timer = setInterval(() => busy() && setTick(++tick.current), 150);
 		engine.load().then(scanAll);
+		if (!autoCheckOff()) fetchLatest().then(v => {
+			if (v && isNewer(v, VERSION)) engine.update = v;
+			setTick(++tick.current);
+		});
 		return () => clearInterval(timer);
 	}, []);
 
@@ -330,6 +335,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		<Box height={1} flexShrink={0}>
 			<Text bold color="cyan" >🍤tmpura </Text>
 			<Text color="gray">v{VERSION} </Text>
+			{engine.update ? <Text color="yellow">→ {engine.update} available (tmpura upgrade) </Text> : null}
 			<Spacer  />
 			{tabLabel('cleanup', '🧽 Cleanup')}
 			<Text> </Text>

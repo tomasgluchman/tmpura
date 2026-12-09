@@ -1,6 +1,7 @@
 // Run without UI (cron/launchd): runs the items of the chosen level and prints progress to stdout.
 
-import {Engine, humanKb, killScripts, type Level} from './engine.ts';
+import {Engine, humanKb, killScripts, type Level, VERSION} from './engine.ts';
+import {cachedUpdate} from './update.ts';
 
 export async function headless(level: Level, dryRun: boolean) {
 	const engine = new Engine(() => {}, dryRun, line => console.log(line));
@@ -27,6 +28,8 @@ export async function headless(level: Level, dryRun: boolean) {
 		if (b.command) engine.note(`    $ ${b.command}`);
 		for (const r of b.rows) engine.note(`    ${r.label}`);
 	}
+	engine.update = cachedUpdate(); // from the dashboard's last check: cron never goes to the network
+	if (engine.update) engine.note(`· update available: tmpura ${engine.update} (you have ${VERSION}), run: tmpura upgrade`);
 	for (const t of engine.tasks) {
 		const busy = t.items.filter(i => i.inUse);
 		if (busy.length) engine.note(`· ${t.title}: ${busy.length} item(s) skipped, in use by ${busy[0].inUse}`);

@@ -10,7 +10,7 @@ Requires Node.js 22+ and macOS (Linux and Windows: see the [FAQ](#faq)).
 
 | How | Command | When |
 |---|---|---|
-| npm | `npm install -g tmpura` | Regular use and scheduled runs. Update with `npm update -g tmpura`. |
+| npm | `npm install -g tmpura` | Regular use and scheduled runs. Update with `tmpura upgrade`. |
 | npx | `npx tmpura --dry-run` | To try it without installing. Not for cron: every run checks for or downloads the package, and the version can change underneath. |
 | Source | see [Development](#development) | To change tmpura itself. |
 
@@ -22,11 +22,19 @@ tmpura --dry-run             # dashboard, deletes nothing
 tmpura --headless            # no UI: cleans the recommended items, prints a report
 tmpura --headless --level all --dry-run
 tmpura -h                    # usage and paths (your tasks, logs, reports)
+tmpura update                # is there a newer version? prints how to update
+tmpura upgrade               # installs it (npm install -g)
 ```
 
 Without a terminal (cron, launchd, a pipe) tmpura always runs headless. Exit code: 0 = done,
 1 = an item or a scan failed, 130 = interrupted. The first Ctrl+C (or SIGTERM) finishes the current
 item and writes the report; a second one quits at once.
+
+**Updates.** The dashboard asks the npm registry for the latest version once a day and shows
+`→ x.y.z available` in the header. The request sends no data; npm sees only your IP address, as with
+any download.
+Headless runs never go to the network; they mention an update the dashboard found, in the output and
+the report. `TMPURA_NO_UPDATE_CHECK=1` turns the automatic check off.
 
 ## What it does
 

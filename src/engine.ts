@@ -57,10 +57,10 @@ export interface Block {
 	rows: {label: string; copy: string}[];
 }
 
-const ROOT = join(import.meta.dirname, '..');
+export const ROOT = join(import.meta.dirname, '..');
 export const VERSION: string = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const LIB = join(ROOT, 'lib');
-const CONFIG = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'tmpura');
+export const CONFIG = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'tmpura');
 const SCAN_TIMEOUT = 120;
 const SCAN_CONCURRENCY = 4;
 const LOG_DIR = process.platform === 'darwin' ? join(homedir(), 'Library/Logs/tmpura') : join(CONFIG, 'logs');
@@ -210,6 +210,7 @@ export class Engine {
 	runEnded = 0;
 	log: string[] = []; // last lines, for display
 	running = false; // a run is in progress
+	update?: string; // newer tmpura version, if one is known (see update.ts)
 	private logFile: string | null;
 
 	constructor(
@@ -463,6 +464,7 @@ export class Engine {
 			`System:      ${os}, ${arch()}, ${cpus()[0]?.model ?? '?'}, ${Math.round(totalmem() / 2 ** 30)} GB RAM`,
 			`tmpura:      ${VERSION}, ${mode}${this.dryRun ? ', dry run (nothing deleted)' : ''}`,
 			`Command:     ${process.argv.slice(1).join(' ')}`,
+			...(this.update ? [`Update:      tmpura ${this.update} is available, run: tmpura upgrade`] : []),
 			'',
 			'Summary',
 			'-------',
