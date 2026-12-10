@@ -60,7 +60,8 @@ report. A cache that only grew is the same item. A plan is valid for 24 hours.
 `→ x.y.z available` in the header. The request sends no data; npm sees only your IP address, as with
 any download.
 Headless runs never go to the network; they mention an update the dashboard found, in the output and
-the report. `TMPURA_NO_UPDATE_CHECK=1` turns the automatic check off.
+the report. `"updateCheck": false` in the [config file](#config-file) or `TMPURA_NO_UPDATE_CHECK=1`
+turns the automatic check off.
 
 ## What it does
 
@@ -140,6 +141,23 @@ WezTerm, iTerm2 with the setting on).
 The freed space is measured as the change of free disk space. When clearly less is freed than
 expected, the log and the report say why (see the [FAQ](#faq)).
 
+## Config file
+
+`~/.config/tmpura/config.json` (`$XDG_CONFIG_HOME/tmpura/` when set) is optional; `tmpura -h` prints
+its path and the settings in effect.
+
+```json
+{"updateCheck": false, "tasksDir": "~/dotfiles/tmpura-tasks"}
+```
+
+- `updateCheck` (default `true`): `false` turns off the dashboard's daily update check.
+  `TMPURA_NO_UPDATE_CHECK=1` does the same and wins when set; `tmpura update` always checks.
+- `tasksDir` (default `~/.config/tmpura/tasks`): the folder of [your own tasks](#your-own-tasks),
+  for example one kept in a dotfiles repo. `~` is expanded.
+
+An invalid file (bad JSON, an unknown key, a wrong type) is reported with the file and the key, and
+tmpura runs with the defaults.
+
 ## Scheduling
 
 cron and launchd do not load your shell profile, so nvm and the PATH it sets are missing. Give the
@@ -178,7 +196,8 @@ the Trash and Downloads unless the job has Full Disk Access (System Settings →
 ## Your own tasks
 
 Something only your machine piles up (a tool's temp files, an app's cache, old exports)? Put one bash
-file in `~/.config/tmpura/tasks/`. tmpura loads it at start next to the built-in tasks, with sizes,
+file in your task folder, `~/.config/tmpura/tasks/` unless the [config file](#config-file) sets
+`tasksDir`. tmpura loads it at start next to the built-in tasks, with sizes,
 selection, in-use protection and reports. Updates never touch the folder. A file named like a
 built-in task replaces it.
 

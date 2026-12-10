@@ -4,7 +4,8 @@ A task is one bash file. tmpura loads every `*.sh` file in your task folder when
 the built-in tasks: there is nothing to register. The folder is outside the package, so updates
 never touch your tasks. A file named like a built-in task (e.g. `npm_cache.sh`) replaces it.
 
-`tmpura -h` prints the paths: your task folder (usually `~/.config/tmpura/tasks/`), the shared base
+`tmpura -h` prints the paths: your task folder (`~/.config/tmpura/tasks/`, unless `tasksDir` in the
+config file `~/.config/tmpura/config.json` names another one; see the README), the shared base
 `lib/task.sh` (the reference for every variable, helper and the protocol), and the built-in tasks,
 which are good examples.
 

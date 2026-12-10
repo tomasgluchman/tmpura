@@ -5,6 +5,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {homedir} from 'node:os';
 import type React from 'react';
 import {useEffect, useRef, useState} from 'react';
+import {configError} from './config.ts';
 import {autoCheckOff, fetchLatest, isNewer} from './update.ts';
 import {type Bar, type Engine, humanKb, type Item, type Level, SECTIONS, type Task, VERSION, isOption, itemName, signedKb} from './engine.ts';
 
@@ -336,6 +337,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 			<Text bold color="cyan" >🍤tmpura </Text>
 			<Text color="gray">v{VERSION} </Text>
 			{engine.update ? <Text color="yellow">→ {engine.update} available (tmpura upgrade) </Text> : null}
+			{configError ? <Text color="red">config.json invalid, defaults used (tmpura -h) </Text> : null}
 			<Spacer  />
 			{tabLabel('cleanup', '🧽 Cleanup')}
 			<Text> </Text>

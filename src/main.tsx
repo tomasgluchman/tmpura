@@ -14,9 +14,11 @@
 // Log: ~/Library/Logs/tmpura/YYYY-MM-DD.log
 
 import {render} from 'ink';
+import {existsSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {Dashboard} from './dashboard.tsx';
 import {cli, UsageError} from './cli.ts';
+import {CONFIG_FILE, configError, settings} from './config.ts';
 import {Engine, killScripts, type Level, LEVELS, PATHS, PLAN_HOURS, VERSION} from './engine.ts';
 import {headless} from './headless.ts';
 import {updateCommand} from './update.ts';
@@ -26,7 +28,7 @@ const usage = (code: number) => {
 		'usage: tmpura [--headless] [--level none|recommended|all] [--dry-run]',
 		'       tmpura -v, --version',
 		'       tmpura update     check for a newer version (the dashboard checks once a day;',
-		'                         TMPURA_NO_UPDATE_CHECK=1 turns that off)',
+		'                         "updateCheck": false in the config file or TMPURA_NO_UPDATE_CHECK=1 turns that off)',
 		'       tmpura upgrade    install the newer version (npm install -g)',
 		'',
 		'for scripts and agents (--json prints JSON on stdout, progress goes to stderr):',
@@ -40,6 +42,8 @@ const usage = (code: number) => {
 		'       tmpura log [--date YYYY-MM-DD] [--json] print the daily log (default: today, UTC)',
 		'       exit codes: 0 ok, 1 something failed, 2 wrong usage, 3 plan refused (unknown, invalid or expired), 130 cut short',
 		'',
+		`config file    ${CONFIG_FILE} (${configError ? 'invalid: the defaults are used' : existsSync(CONFIG_FILE) ? 'in effect' : 'none: the defaults'})`,
+		`               updateCheck ${settings.updateCheck}, tasksDir ${settings.tasksDir}`,
 		`your tasks     ${PATHS.userTasks}/*.sh (loaded at start; how to write one: ${PATHS.guide})`,
 		`task base      ${PATHS.lib}/task.sh (TMPURA_LIB)`,
 		`built-in tasks ${PATHS.builtInTasks}`,
@@ -49,6 +53,8 @@ const usage = (code: number) => {
 	(code ? console.error : console.log)(text);
 	process.exit(code);
 };
+
+if (configError) console.error(`tmpura: ${configError}`);
 
 let values, positionals;
 try {

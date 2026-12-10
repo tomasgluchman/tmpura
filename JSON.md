@@ -22,7 +22,7 @@ Scans every task; deletes nothing.
   "tasks": [{
     "id": "npm_cache",                  // file name without .sh; use it in selections
     "file": "/…/tasks/npm_cache.sh",
-    "source": "built-in",               // or "user" (~/.config/tmpura/tasks)
+    "source": "built-in",               // or "user" (your task folder, tmpura -h)
     "title": "npm cache",
     "section": "caches",                // caches | installs | files | services
     "recommended": true,                // the task is harmless to run (caches, temp files, old versions)

@@ -1,4 +1,4 @@
-# lib/task.sh — shared base for task scripts (tasks/*.sh and ~/.config/tmpura/tasks/*.sh).
+# lib/task.sh — shared base for task scripts (tasks/*.sh and the user's task folder, tmpura -h).
 #
 # A task sets these variables and functions, then sources this file:
 #   TITLE         display name

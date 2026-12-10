@@ -6,6 +6,9 @@ import {appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileS
 import {arch, cpus, homedir, hostname, release, totalmem, userInfo} from 'node:os';
 import {join} from 'node:path';
 import {createInterface} from 'node:readline';
+import {CONFIG, settings} from './config.ts';
+
+export {CONFIG};
 
 export type Section = 'caches' | 'installs' | 'files' | 'services';
 export const SECTIONS: Record<Section, string> = {
@@ -79,13 +82,12 @@ export interface Block {
 export const ROOT = join(import.meta.dirname, '..');
 export const VERSION: string = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const LIB = join(ROOT, 'lib');
-export const CONFIG = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'tmpura');
 const SCAN_TIMEOUT = 120;
 const SCAN_CONCURRENCY = 4;
 export const LOG_DIR = process.platform === 'darwin' ? join(homedir(), 'Library/Logs/tmpura') : join(CONFIG, 'logs');
 export const REPORT_DIR = join(LOG_DIR, 'reports');
 /** Where things live, for --help (users and agents writing their own tasks look here). */
-export const PATHS = {userTasks: join(CONFIG, 'tasks'), guide: join(ROOT, 'TASKS.md'), json: join(ROOT, 'JSON.md'), lib: LIB, builtInTasks: join(ROOT, 'tasks'), logs: LOG_DIR};
+export const PATHS = {userTasks: settings.tasksDir, guide: join(ROOT, 'TASKS.md'), json: join(ROOT, 'JSON.md'), lib: LIB, builtInTasks: join(ROOT, 'tasks'), logs: LOG_DIR};
 export const SCHEMA = 1; // version of the JSON formats (JSON.md)
 export const PLAN_HOURS = 24; // a plan older than this is refused
 
@@ -295,10 +297,10 @@ export class Engine {
 		this.onChange();
 	}
 
-	/** Built-in tasks plus the user's own from ~/.config/tmpura/tasks; a user task replaces a built-in one of the same name. */
+	/** Built-in tasks plus the user's own from the task folder (config.ts); a user task replaces a built-in one of the same name. */
 	async load() {
 		const files = new Map<string, [string, Task['source']]>();
-		for (const [dir, source] of [[join(ROOT, 'tasks'), 'built-in'], [join(CONFIG, 'tasks'), 'user']] as const) {
+		for (const [dir, source] of [[PATHS.builtInTasks, 'built-in'], [PATHS.userTasks, 'user']] as const) {
 			if (!existsSync(dir)) continue;
 			for (const f of readdirSync(dir).filter(f => f.endsWith('.sh'))) files.set(f.slice(0, -3), [join(dir, f), source]);
 		}

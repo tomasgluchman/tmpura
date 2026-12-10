@@ -1,17 +1,19 @@
 // Update check: asks the npm registry for the latest version, at most once a day, and caches the answer.
 // Only the dashboard checks on its own; headless runs (cron) never go to the network and read the cache.
-// Automatic checks are off with TMPURA_NO_UPDATE_CHECK, NO_UPDATE_NOTIFIER or CI set.
+// Automatic checks are off with "updateCheck": false in config.json, or TMPURA_NO_UPDATE_CHECK, NO_UPDATE_NOTIFIER or
+// CI set. `tmpura update` and `tmpura upgrade` always check.
 
 import {spawnSync} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, sep} from 'node:path';
+import {settings} from './config.ts';
 import {CONFIG, ROOT, VERSION} from './engine.ts';
 
 const REGISTRY = 'https://registry.npmjs.org/tmpura/latest';
 const DAY = 24 * 3600 * 1000;
 const cacheFile = () => join(CONFIG, 'update.json');
 
-export const autoCheckOff = () => Boolean(process.env.TMPURA_NO_UPDATE_CHECK || process.env.NO_UPDATE_NOTIFIER || process.env.CI);
+export const autoCheckOff = () => Boolean(process.env.TMPURA_NO_UPDATE_CHECK || process.env.NO_UPDATE_NOTIFIER || process.env.CI) || !settings.updateCheck;
 
 /** True when version a is newer than b (x.y.z); a pre-release such as 0.0.0-stage never counts. */
 export const isNewer = (a: string, b: string) => {
