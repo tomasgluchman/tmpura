@@ -49,6 +49,8 @@ tmpura analyze --json                     # analysis findings
 tmpura clean --select items.json --dry-run --json   # plan from [{"task", "id"}, …]
 tmpura clean --plan 20261209-151101       # clean exactly what the plan lists
 tmpura reports | report --last | log      # past runs and the daily log, also with --json
+tmpura tasks --json                       # built-in and own tasks, which own task replaces a built-in one
+tmpura task test my_task.sh --json        # check a task: syntax, meta, scan (never run)
 ```
 
 **Plans.** Every dry run (dashboard, headless or `clean --select`) writes a plan of the items it would
@@ -260,7 +262,8 @@ npm run build                 # dist/, used by the `tmpura` bin
 ```
 
 `src/engine.ts` loads, scans and runs tasks and writes reports; `src/dashboard.tsx` is the Ink UI;
-`src/headless.ts` is the mode without UI; `src/cli.ts` the subcommands; `src/plan.ts` plans. Each task is a small bash script in `tasks/`; the protocol, variables and helpers
+`src/headless.ts` is the mode without UI; `src/cli.ts` the subcommands; `src/plan.ts` plans;
+`src/tasks.ts` lists, tests, writes and deletes task files for agents; `src/config.ts` the config file. Each task is a small bash script in `tasks/`; the protocol, variables and helpers
 are documented in [`lib/task.sh`](lib/task.sh).
 
 `npm test` runs the regression tests in `test/` (Node's test runner, macOS only). They guard the

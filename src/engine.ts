@@ -82,7 +82,7 @@ export interface Block {
 export const ROOT = join(import.meta.dirname, '..');
 export const VERSION: string = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const LIB = join(ROOT, 'lib');
-const SCAN_TIMEOUT = 120;
+export const SCAN_TIMEOUT = 120;
 const SCAN_CONCURRENCY = 4;
 export const LOG_DIR = process.platform === 'darwin' ? join(homedir(), 'Library/Logs/tmpura') : join(CONFIG, 'logs');
 export const REPORT_DIR = join(LOG_DIR, 'reports');
@@ -150,7 +150,7 @@ export function killScripts() {
  * whole process group, and kills it if it is still there after a grace period. stdin is either the whole
  * input, or a function that gets the process and writes input itself.
  */
-function runScript(
+export function runScript(
 	file: string,
 	args: string[],
 	timeoutSec: number,

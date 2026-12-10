@@ -7,7 +7,7 @@
 //                              no UI (cron/launchd): cleans items up to the level (default recommended)
 //   tmpura --dry-run          deletes nothing, shows what would be done (combines with the above)
 //   tmpura update | upgrade   check for a newer version and print how to update | also install it
-//   tmpura scan | analyze | clean | reports | report | log
+//   tmpura scan | analyze | clean | reports | report | log | tasks | task test
 //                              for scripts and agents (see cli.ts; JSON formats in JSON.md)
 //
 // Without a terminal (stdout is not a TTY) it always runs headless.
@@ -40,6 +40,8 @@ const usage = (code: number) => {
 		'       tmpura reports [--json]                 list the reports',
 		'       tmpura report [<id>|--last] [--json]    print a report (default: the last one)',
 		'       tmpura log [--date YYYY-MM-DD] [--json] print the daily log (default: today, UTC)',
+		'       tmpura tasks [--json]                   built-in and your own tasks, with overrides',
+		'       tmpura task test <file> [--json]        check a task file: syntax, meta, scan (never run)',
 		'       exit codes: 0 ok, 1 something failed, 2 wrong usage, 3 plan refused (unknown, invalid or expired), 130 cut short',
 		'',
 		`config file    ${CONFIG_FILE} (${configError ? 'invalid: the defaults are used' : existsSync(CONFIG_FILE) ? 'in effect' : 'none: the defaults'})`,
@@ -87,7 +89,7 @@ if (command === 'update' || command === 'upgrade') {
 	process.exit(await updateCommand(command === 'upgrade'));
 }
 const v = values!;
-if (['scan', 'analyze', 'clean', 'reports', 'report', 'log'].includes(command)) {
+if (['scan', 'analyze', 'clean', 'reports', 'report', 'log', 'tasks', 'task'].includes(command)) {
 	if (v.headless || process.argv.some(a => a.startsWith('--level'))) usage(2);
 	try {
 		process.exit(await cli(command, extra, {json: v.json, dryRun: v['dry-run'], plan: v.plan, select: v.select, last: v.last, date: v.date}));

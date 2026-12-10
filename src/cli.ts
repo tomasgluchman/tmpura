@@ -1,14 +1,15 @@
-// Subcommands for scripts and agents: scan, analyze, clean, reports, report, log. Results go to stdout,
+// Subcommands for scripts and agents: scan, analyze, clean, reports, report, log, tasks, task test. Results go to stdout,
 // as JSON with --json (formats: JSON.md); progress goes to stderr. Exit codes: 0 ok, 1 a scan or an item
-// failed or was interrupted (or the report or log is missing), 2 wrong usage, 3 the plan is refused,
-// 130 the run was cut short by a second signal.
+// failed or was interrupted (or the report or log is missing; task test: the task has problems), 2 wrong usage,
+// 3 the plan is refused, 130 the run was cut short by a second signal.
 
 import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import {hostname} from 'node:os';
 import {join} from 'node:path';
-import {blockLines, Engine, findingsJson, humanKb, isOption, type Item, type Level, LOG_DIR, REPORT_DIR, SCHEMA, SECTIONS, systemInfo, type Task, VERSION} from './engine.ts';
+import {blockLines, Engine, findingsJson, humanKb, isOption, type Item, type Level, LOG_DIR, PATHS, REPORT_DIR, SCHEMA, SECTIONS, systemInfo, type Task, VERSION} from './engine.ts';
 import {stopOnSignal} from './headless.ts';
 import {ID, loadPlan, readSelection, select, type Wanted} from './plan.ts';
+import {listTasks, testTask} from './tasks.ts';
 import {cachedUpdate} from './update.ts';
 
 export interface Options {
@@ -40,16 +41,23 @@ export async function cli(command: string, args: string[], o: Options): Promise<
 		reports: ['json'],
 		report: ['json', 'last'],
 		log: ['json', 'date'],
+		tasks: ['json'],
+		task: ['json'],
 	};
 	const used = (Object.keys(o) as (keyof Options)[]).filter(k => o[k]);
 	const bad = used.find(k => !allowed[command].includes(k));
 	if (bad) throw new UsageError(`${command} does not take --${bad === 'dryRun' ? 'dry-run' : bad}`);
+	if (command === 'task') {
+		if (args[0] !== 'test' || args.length !== 2) throw new UsageError('usage: tmpura task test <file> [--json]');
+		return taskTest(args[1], o.json);
+	}
 	if (args.length > (command === 'report' ? 1 : 0)) throw new UsageError(`too many arguments for ${command}`);
 	if (command === 'scan') return scan(o.json);
 	if (command === 'analyze') return analyze(o.json);
 	if (command === 'clean') return clean(o);
 	if (command === 'reports') return reports(o.json);
 	if (command === 'report') return report(args[0], o);
+	if (command === 'tasks') return tasks(o.json);
 	return log(o);
 }
 
@@ -197,4 +205,39 @@ async function log(o: Options) {
 	if (o.json) await print({...header('log'), date, file, lines: text.split('\n').filter(Boolean)});
 	else await write(text);
 	return 0;
+}
+
+// ---------- tasks, task test ----------
+
+async function tasks(json: boolean) {
+	const list = listTasks();
+	if (json) {
+		await print({...header('tasks'), dirs: {builtIn: PATHS.builtInTasks, user: PATHS.userTasks}, tasks: list});
+		return 0;
+	}
+	const lines = list.map(t => `${t.source === 'user' ? 'own     ' : 'built-in'}  ${t.id.padEnd(24)} ${t.file}${t.overrides ? '  (replaces the built-in one)' : t.overriddenBy ? '  (replaced by your own)' : ''}`);
+	await write(`${lines.join('\n')}\n`);
+	return 0;
+}
+
+async function taskTest(file: string, json: boolean) {
+	const t = await testTask(file);
+	if (json) await print({...header('task-test'), ...t});
+	else {
+		const v = t.meta?.values ?? {};
+		const kb = t.scan?.items.reduce((s, i) => s + (i.kb ?? 0), 0) ?? 0;
+		const lines = [
+			`task ${t.id}: ${t.file}`,
+			`  syntax  ${t.syntax.ok ? 'ok' : 'failed'}`,
+			...(t.meta ? [`  meta    ${t.meta.ok ? `"${v.title}", section ${v.section}, recommended ${v.recommended}` : 'failed'}`] : []),
+			...(t.scan ? [`  scan    ${t.scan.error ? 'failed' : `${t.scan.items.length} item(s), ~${humanKb(kb)}`}${t.scan.notes.length ? `, ${t.scan.notes.length} note(s)` : ''}`] : []),
+			...(t.scan?.items ?? []).map(i => `            ${humanKb(i.kb).padStart(8)}  ${i.label || (i.id === '@' && v.command) || i.id}${i.recommended ? '  (recommended)' : ''}${i.inUse ? `  (in use by ${i.inUse})` : ''}`),
+			...(t.scan?.notes ?? []).map(n => `            note: ${n}`),
+			...t.warnings.map(w => `  · ${w}`),
+			...t.problems.map(p => `  ! ${p}`),
+			t.ok ? 'ok (run was not called: try the task with tmpura --dry-run)' : `${t.problems.length} problem(s)`,
+		];
+		await write(`${lines.join('\n')}\n`);
+	}
+	return t.ok ? 0 : 1;
 }

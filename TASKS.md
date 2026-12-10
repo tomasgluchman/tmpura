@@ -75,19 +75,34 @@ run_cmd() { if [ "${1:-}" = all ]; then docker image prune -af; else docker imag
 ## Test
 
 ```sh
-TMPURA_LIB=<lib folder from tmpura -h> bash <your task file> meta   # title, section, …
-TMPURA_LIB=<lib folder from tmpura -h> bash <your task file> scan   # item lines: item, kB, recommended, path
-tmpura --dry-run                                                       # the task in its section; running it deletes nothing
+tmpura task test <your task file>   # syntax (bash -n), meta and scan; never run
+tmpura --dry-run                    # the task in its section; running it deletes nothing
 ```
+
+`task test` prints the meta and the items the scan found, and names every problem: a syntax error, a
+failing scan (with its error output), an invalid meta value and every scan line that breaks the
+protocol (with its line number). Exit code `0` when there is none, `1` otherwise. It also says when
+the file replaces a built-in task. `tmpura tasks` lists the built-in and your own tasks, and which own
+task replaces a built-in one.
 
 ## For agents: creating a task for a user
 
 1. Find out what to clean: the folder or command, what recreates it, and which app uses it. Done
    when you can tell the user what is lost when it is deleted.
-2. Run `tmpura -h` for the paths. Read `lib/task.sh` and the built-in task closest to the job.
-3. Write the task into the user's task folder from `tmpura -h`, named `<what>.sh`. The package's
-   own `tasks/` folder is replaced on every update.
-4. Test with `meta` and `scan` (see Test). Done when `scan` prints the expected items with their
-   sizes. Leave `run` to the user: it deletes for real.
-5. Tell the user the file path, what the task offers, whether it is recommended, and to try it with
-   `tmpura --dry-run`.
+2. Run `tmpura -h` for the paths and `tmpura tasks --json` for the tasks that exist: a task for the
+   job may already be there. Read `lib/task.sh` and the built-in task closest to the job.
+3. Write the task into the user's task folder from `tmpura -h`, named `<what>.sh`: a plain file name,
+   nothing outside that folder. The package's own `tasks/` folder is replaced on every update. A name
+   that `tmpura tasks` lists as built-in replaces that task: do that only when the user asks for it,
+   and say so. Before you change an existing task, copy it, so the user can go back.
+4. Test with `tmpura task test <file> --json` (format in JSON.md). Done when `ok` is true and the
+   items are the ones you expect, with their sizes. It never calls `run`; leave `run` to the user: it
+   deletes for real.
+5. Show the user the whole script, or the change to an existing one: its `scan` runs as bash on every
+   start of tmpura, also in a dry run. Then tell them the file path, what the task offers, whether it
+   is recommended, and to try it with `tmpura --dry-run`.
+
+Without a shell (the planned MCP server), the same steps use the tools `list_tasks`, `read_task`,
+`test_task`, `write_task` and `delete_task`. `write_task` writes only into the task folder, keeps
+the previous version in `task-backups/` in the config folder, tests the task and returns the script,
+the diff and the test result; `delete_task` removes only own tasks, into the same backups.

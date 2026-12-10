@@ -4,7 +4,8 @@ For scripts and agents. Every command below prints one JSON document on stdout w
 progress and errors go to stderr. Every document has `schema` (the format version, now `1`) and
 `kind`. A field may be added in the same schema version; a change that breaks readers raises it.
 
-Exit codes: `0` ok, `1` a scan or an item failed (or the report or log asked for is missing),
+Exit codes: `0` ok, `1` a scan or an item failed (or the report or log asked for is missing, or
+`task test` found problems),
 `2` wrong usage, `3` the plan is refused (unknown, invalid or expired), `130` the run was cut short
 by a second Ctrl+C or SIGTERM (the report is still written).
 
@@ -177,4 +178,45 @@ The daily log (default: today, by UTC date), as lines starting with the local ti
 
 ```json
 {"schema": 1, "kind": "log", "tmpura": "0.3.0", "host": "mac.local", "date": "2026-12-09", "file": "/…/2026-12-09.log", "lines": ["14:11:01 == scan (free 16.1 GB) =="]}
+```
+
+## `tmpura tasks --json`
+
+Every task file, built-in and own. Runs no task code.
+
+```jsonc
+{
+  "schema": 1, "kind": "tasks", "tmpura": "0.4.0", "host": "mac.local",
+  "dirs": {"builtIn": "/…/tasks", "user": "/Users/me/.config/tmpura/tasks"},
+  "tasks": [{
+    "id": "npm_cache", "source": "built-in", "file": "/…/tasks/npm_cache.sh",
+    "overrides": null,                  // own task: the built-in task it replaces
+    "overriddenBy": "/Users/me/.config/tmpura/tasks/npm_cache.sh"   // built-in task: the own task that replaces it
+  }]
+}
+```
+
+## `tmpura task test <file> --json`
+
+Checks a task file: `bash -n`, then `meta` and `scan` as tmpura runs them. Never calls `run`. Exit
+code `0` when `ok`, `1` when there are problems.
+
+```jsonc
+{
+  "schema": 1, "kind": "task-test", "tmpura": "0.4.0", "host": "mac.local",
+  "file": "/Users/me/.config/tmpura/tasks/yarn_cache.sh", "id": "yarn_cache",
+  "ok": false,                          // no problems
+  "problems": ["scan line 2: recommended \"maybe\" must be yes or no: \"item\\t12\\tmaybe\\t/Users/me/x\\t\""],
+  "warnings": [],                       // e.g. "replaces the built-in task …", or an OS this machine is not
+  "overrides": null,                    // the built-in task this file replaces, if it is in your task folder
+  "syntax": {"ok": true, "error": null},
+  "meta": {"ok": true, "error": null, "values": {"title": "Yarn cache", "section": "caches", "recommended": "yes", "…": "…"}},
+                                        // null when the syntax check failed
+  "scan": {                             // null when meta failed or the task is for another OS
+    "ok": false, "error": null,         // error: the scan's exit code or error output
+    "items": [{"id": "@", "label": "", "kb": 1024, "recommended": true, "inUse": null, "option": false}],
+    "notes": [],
+    "invalidLines": [{"line": 2, "text": "item\t12\tmaybe\t/Users/me/x\t", "problem": "recommended \"maybe\" must be yes or no"}]
+  }
+}
 ```
