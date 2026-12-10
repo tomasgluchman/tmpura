@@ -1,6 +1,6 @@
 {
   "name": "tmpura",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Regular cleanup and maintenance for macOS: a terminal dashboard and a headless mode for cron",
   "keywords": [
     "cleanup",
