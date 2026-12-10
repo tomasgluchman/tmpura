@@ -20,88 +20,126 @@ JSON formats (JSON.md), the task guide (TASKS.md) and the reports are.
 
 ## Workflow
 
-1. **Scan.** `tmpura scan --json` (1–2 minutes; progress on stderr). Add `tmpura analyze --json`
-   when the user asks why the disk is full or what else takes space.
+1. **Scan.** `tmpura scan --json` (seconds to 2 minutes; progress on stderr). Add
+   `tmpura analyze --json` when the user asks why the disk is full or what else takes space; it is
+   the slow one (often over a minute).
 2. **Interpret.** Read the tasks and items (see "Reading a scan"). Sum up per task, biggest first.
-3. **Propose.** Recommend items by the rules in "What to recommend". Say what each frees, what is
-   lost, and the risk note.
-4. **Dry run.** Put the items the user agreed to in a selection and make a plan:
+3. **Propose.** Recommend items by the rules in "What to recommend". Say what each frees and what is
+   lost.
+4. **Dry run.** Put the items the user agreed to in a selection, a JSON array of `{"task", "id"}`
+   taken from the scan's `tasks[].id` and `tasks[].items[].id`, and make a plan:
 
    ```sh
    echo '[{"task": "npm_cache", "id": "@"}, {"task": "uv_cache", "id": "@"}]' \
      | tmpura clean --select - --dry-run --json
    ```
 
-   The output is a dry-run report: `plan.created.id` is the plan id, `items` what would be cleaned
-   (`status: "ok"`) or skipped (`skipped`, with `reason`), `summary.cleaned.expectedKb` the expected
-   space.
-5. **Approval.** Show the plan to the user: every item with size and risk note, the total, the plan
-   id. Ask for a yes. Changing the selection means a new dry run and a new plan.
+   The dry run scans the selected tasks again and prints its report: `plan.created.id` is the plan
+   id (the report has the same id), `items[]` what would be cleaned (`status: "ok"`) or is skipped
+   (`skipped`, with `reason`: in use, not found, no such task), `summary.cleaned` the items and
+   expected kB. A selection that is not valid JSON exits with `2` and prints nothing on stdout.
+5. **Approval.** Show the plan to the user, with the sizes from the dry-run report (they can differ
+   from the scan): every item with its size and risk, the skipped items with their reason, the
+   total, and the plan id. Ask for a yes. Changing the selection means a new dry run and a new plan.
+   A plan in which nothing would be cleaned (`summary.cleaned.items` is `0`) is not worth showing:
+   tell the user why the items were skipped.
 6. **Run the plan.** `tmpura clean --plan <id> --json`. It scans the plan's tasks again and cleans
    only the plan's items. An item that is gone, was replaced by another file or folder, or is in use
    now is skipped with the reason. A plan is valid for 24 hours; exit code `3` means it was refused
    (unknown, invalid or expired): make a new dry run.
-7. **Read the report.** The run prints its JSON report (also later: `tmpura report --last --json`).
+7. **Read the report.** The run prints its JSON report; later, read it with
+   `tmpura report <id> --json` (not `--last`: another run, e.g. a cron job, may have come after).
    Tell the user what was cleaned and freed, what failed or was skipped and why, the `sudo`
    commands, and `lowFreed` when less space came free than expected.
 
-Exit codes: `0` ok, `1` a scan or an item failed, `2` wrong usage, `3` plan refused, `130` cut short.
+Exit codes: `0` ok; `1` a scan or an item failed, or a selected task does not exist (read the
+report: the run itself completed); `2` wrong usage or an invalid selection; `3` plan refused; `130`
+cut short. The text on stderr is progress for humans (an unknown size shows there as `0 kB`); use
+the JSON on stdout.
 
 ## Reading a scan
 
 `tmpura scan --json` (full format: JSON.md):
 
-- `tasks[]`: one per cleanup task. `section` groups them: `caches`, `installs` (old versions,
-  stale `node_modules`), `files` (Trash, old Downloads, Time Machine local snapshots) and `services`
-  (restarting the Dock, Finder, audio and others: a fix for a misbehaving service, not a cleanup).
+- `freeKb`: free space now. `system`, `host`, `tmpura`: the machine and the version.
+- `tasks[]`: one per cleanup task, with `id`, `title`, `section`, `recommended`, `riskNote`,
+  `command`, `blockedBy`, `error`, `notes` and `items`. `section` groups them: `caches`, `installs`
+  (old versions, stale `node_modules`), `files` (Trash, old Downloads, Time
+  Machine local snapshots) and `services`.
+- `services` tasks restart a system service (Dock, Finder, menu bar, audio, …). They offer an item
+  only when tmpura sees the service misbehave (e.g. the Dock using a lot of CPU); it may be
+  recommended then. It fixes a stuck service and frees no space.
 - `recommended` (task and item): harmless to delete, recreated when needed (caches, temp files, old
   versions). `false` means the user decides: documents, downloads, snapshots.
-- `riskNote`: what the user loses or notices. Always pass it on.
-- `items[].id`: a path, `@` (the task's command, shown as `command`) or `@<name>` (an **option**,
-  `option: true`: a deeper or forced variant, e.g. every old Homebrew version).
-- `items[].kb`: size in kB; `null` means unknown (tmpura cannot measure what the command frees). Say
-  "unknown size", do not guess.
-- `items[].inUse`: the app that has it open. It will not be cleaned; the user can quit the app and
-  scan again.
+- `riskNote`: what the user loses or notices, for the whole task (it may also describe the task's
+  options). Pass on the part that applies to the items you propose. Empty means nothing beyond the
+  deleted data, which for a recommended item is recreated when needed.
+- `items[].id`: a path, `@` (the task's `command`) or `@<name>` (an **option**, `option: true`: a
+  deeper or forced variant, e.g. every old Homebrew version). `items[].label`, when not empty, is the
+  text to show instead of the id (options always have one).
+- `items[].kb`: size in kB. `null` means unknown (tmpura cannot measure what a command frees): say
+  "unknown size", do not guess, and leave it out of totals. `0` is an empty cache folder: harmless,
+  include it or not.
+- `blockedBy`: the app (a `pgrep` pattern) whose open files the task never touches.
+  `items[].inUse` names that app when it has the item open now: it will not be cleaned, and the user
+  can quit the app and scan again. `inUse: null` means the app does not have that item open (the
+  app may still run); tmpura checks again right before cleaning each item.
 - `error` on a task: its scan failed and its items may be incomplete. Mention it; do not select from
   it.
-- `notes`: remarks of the scan worth passing on.
-- `estimate.recommended` and `estimate.all`: items and kB at each level (`unknownSize` counts the
-  items of unknown size). `freeKb`: free space now.
+- `notes`: remarks of the scan worth passing on, e.g. "cannot read the Trash (the terminal lacks
+  Full Disk Access)": tell the user that granting Full Disk Access to the terminal app (System
+  Settings → Privacy & Security) lets tmpura see it.
+- `estimate.recommended` and `estimate.all`: items and kB at each level; `unknownSize` counts the
+  items of unknown size. `recommended` takes the recommended items that are not in use and not
+  options, from tasks whose scan did not fail (services included, when they offer an item); `all`
+  every item that is not in use.
 
-`tmpura analyze --json` gives `findings[]`: `level` (`warn` or `info`), `title`, `text`
-(explanation), `command` and `rows` (paths or commands, with `kind`). They cover disk and memory,
-heavy processes, pending updates, developer leftovers, virtual machines and the largest folders.
-tmpura never acts on them; they explain where space goes beyond the tasks.
+`tmpura analyze --json` gives `findings[]`:
+
+- `level` (`warn` or `info`), `title`, `text` (a list of paragraphs).
+- `command`: a command the user may run; `rows[]`: `label` (what to show), `value` (a path or a
+  command), `kind` (`path` or `command`) and `pid` for a process.
+- `bars[]`: how the disk or memory is divided (`segments` with `label`, `kb`, `color`).
+- They cover disk and memory, heavy processes, pending updates, developer leftovers, virtual
+  machines and the largest folders: where space goes beyond the tasks. tmpura never acts on them,
+  and some commands are destructive (`rm -rf …`, `sudo shutdown -r now`, `kill`): show them with what
+  they do, never run them.
+- The text was written for the dashboard: ignore remarks about keys ("Enter copies …").
 
 ## What to recommend
 
 - **On your own:** recommended items that are not in use and not options, in the sections `caches`
-  and `installs`. `estimate.recommended` counts these plus the recommended `services` tasks
-  (restarting the Dock and the menu bar), which you leave out unless asked.
+  and `installs`.
 - **Only when the user asks for it explicitly:** options, items that are not recommended (old
-  Downloads, the Trash, Time Machine snapshots, `node_modules` of old projects), the level `all`,
-  and `services` tasks (only for the problem they fix, e.g. "the Dock is stuck").
+  Downloads, the Trash, Time Machine snapshots, `node_modules` of old projects), the
+  level `all`, and `services` items (mention one when the scan offers it, and say
+  it only restarts the service).
 - **Explaining:** sizes in MB or GB ("npm cache, 1.2 GB, npm downloads it again when needed"). Say
-  what comes back by itself and what is gone for good (the risk note). Mention items of unknown size
-  and items in use separately, without adding them to the total.
+  what comes back by itself and what is gone for good. Mention items of unknown size and items in
+  use separately, without adding them to the total.
 
 ## Reading a report
 
-`tmpura clean … --json` and `tmpura report [<id>|--last] --json` (format: JSON.md; list:
-`tmpura reports --json`):
+`tmpura clean … --json` and `tmpura report [<id>|--last] --json` (format: JSON.md; list, newest
+first: `tmpura reports --json`):
 
-- `dryRun`, `plan.executed` (the plan this run ran) and `plan.created` (the plan a dry run wrote).
-- `summary`: `items`, `cleaned` (a dry run: would be cleaned), `failed`, `skipped`, `interrupted`,
-  and `free.freedKb`, the measured change of free space.
-- `items[]`: `status` (`ok`, `failed`, `skipped`, `interrupted`), `reason`, `expectedKb`,
-  `freedKb`. `interrupted` means the item may be partly cleaned; running it again is safe.
+- `id` (the same as its plan's), `started`, `finished`, `startedBy` (`via`: `dashboard`,
+  `headless`, `cli`), `dryRun`, `scanOnly` (a headless run that selected nothing).
+- `plan.executed`: the plan this run ran; `plan.created`: `{id, file}` of the plan a dry run wrote.
+- `summary`: `items` (a number), `expectedKb`, `cleaned` and `recommended` (each `{items,
+  expectedKb}`; in a dry run `cleaned` means "would be cleaned"), `failed`, `skipped`, `interrupted`
+  (numbers), `stoppedByUser`, and `free` (`beforeKb`, `afterKb`, `freedKb`: the measured change of
+  free space; `0` in a dry run).
+- `items[]`: `task`, `taskTitle`, `id`, `name` (the text to show: the command or the path),
+  `recommended`, `riskNote`, `status` (`ok`: cleaned, or would be in a dry run; `failed`, `skipped`,
+  `interrupted`), `reason`, `expectedKb` and `freedKb` (`null` when it did not run, as in a dry
+  run). `interrupted` means the item may be partly cleaned; running it again is safe.
 - `sudo[]`: `command` and `warning` for the user to run themselves.
 - `lowFreed[]`: why less space came free than the items' size. Usually Time Machine local snapshots
   still hold the deleted files (the space returns within 24 hours, or after the task "Time Machine:
   thin local snapshots"), swap grew, or other apps wrote to the disk meanwhile. Pass the reasons on
   in plain words.
-- `scanErrors[]`: tasks whose scan failed.
+- `scanErrors[]`: tasks whose scan failed. `findings`: the analysis, in a scan-only report.
 
 ## Own tasks
 
