@@ -42,7 +42,7 @@ test('every subcommand prints one JSON document on stdout and progress on stderr
 	assert.equal((await jsonOf(c, ['report'], 'report')).doc.id, real.doc.id);
 	assert.equal((await jsonOf(c, ['report', dry.doc.id], 'report')).doc.id, dry.doc.id);
 
-	const log = await jsonOf(c, ['log'], 'log'); // today's log, written by the real run
+	const log = await jsonOf(c, ['log', '--date', real.doc.started.slice(0, 10)], 'log'); // the real run's daily log (UTC date)
 	assert.ok(log.doc.lines.some(l => l.endsWith(`== cleanup, plan ${dry.doc.id} ==`)), log.doc.lines.join('\n'));
 });
 

@@ -29,6 +29,7 @@ test('dry and real run reports of the CLI agree, and a failing item does not sto
 		[gone]: ['skipped', 'changed since plan: no longer found by the scan'],
 	});
 	assert.deepEqual(c.calls('r'), [ok1, fail, ok2]);
+	assert.deepEqual(c.movedFiles('r'), ['ok1', 'ok2']);
 	assert.deepEqual(report.startedBy, {via: 'cli'});
 	assert.deepEqual(report.summary.cleaned, {items: 2, expectedKb: 24});
 });
@@ -47,4 +48,21 @@ test('headless with nothing selected writes a scan-only report and runs nothing'
 	assert.equal(report.plan.created, null);
 	assert.deepEqual(c.modes('s'), ['meta', 'scan']);
 	assert.deepEqual(c.calls('s'), []);
+});
+
+test('without flags and a terminal, tmpura cleans only the recommended items', async t => {
+	const c = makeCase(t);
+	c.task('rec');
+	c.task('opt', {recommended: false});
+	const rec = c.input('rec', 'rec');
+	const opt = c.input('opt', 'opt');
+	const before = c.snapshot([opt]);
+	const r = await c.tmpura([]); // stdout is a pipe: headless, default level
+	assert.equal(r.code, 0, r.stdout);
+	const report = reportPair(reportPath(r.stdout));
+	assert.deepEqual(report.startedBy, {via: 'headless', terminal: false, level: 'recommended'});
+	assert.deepEqual(outcomes(report.items), {[rec]: ['ok', null]});
+	assert.deepEqual(c.calls('rec'), [rec]);
+	assert.deepEqual(c.calls('opt'), []);
+	assert.deepEqual(c.contents([opt]), before);
 });

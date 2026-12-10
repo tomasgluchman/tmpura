@@ -1,10 +1,10 @@
 // The suite's own safety: tmpura children only see the case folder, fixture tasks and the fixture analyzer.
 
 import assert from 'node:assert/strict';
-import {writeFileSync} from 'node:fs';
+import {mkdirSync, readdirSync, symlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {makeCase} from './support/case.mjs';
+import {makeCase, tempDir} from './support/case.mjs';
 
 test('a child scans only the staged fixture tasks and the user tasks of its case', async t => {
 	const c = makeCase(t);
@@ -25,7 +25,7 @@ test('the guard stops a child whose HOME is outside the case folder', async t =>
 	c.env.HOME = c.env.XDG_CONFIG_HOME = '/nonexistent-tmpura-test-home';
 	const r = await c.tmpura(['scan', '--json']);
 	assert.equal(r.code, 99);
-	assert.match(r.stderr, /test guard: homedir\(\) is outside the case folder/);
+	assert.match(r.stderr, /test guard: homedir\(\) leads outside the case folder/);
 	assert.deepEqual(c.modes('staged'), [], 'no task script ran');
 });
 
@@ -36,5 +36,28 @@ test('the guard stops a child when the staged package holds a script that is not
 	const r = await c.tmpura(['scan', '--json']);
 	assert.equal(r.code, 99);
 	assert.match(r.stderr, /not a fixture script: .*real\.sh/);
+	assert.deepEqual(c.modes('staged'), []);
+});
+
+test('the guard stops a child whose log folder is a symlink leading outside the case folder', async t => {
+	const c = makeCase(t);
+	c.task('staged');
+	const elsewhere = tempDir(t);
+	mkdirSync(join(c.home, 'Library'));
+	symlinkSync(elsewhere, join(c.home, 'Library/Logs'));
+	const r = await c.tmpura(['scan', '--json']);
+	assert.equal(r.code, 99);
+	assert.match(r.stderr, /test guard: LOG_DIR leads outside the case folder/);
+	assert.deepEqual(c.modes('staged'), []);
+	assert.deepEqual(readdirSync(elsewhere), []);
+});
+
+test('the guard stops a child that would let safe_rm delete in the real macOS temp folder', async t => {
+	const c = makeCase(t);
+	c.task('staged');
+	c.env.PATH = process.env.PATH; // without the case's bin/getconf
+	const r = await c.tmpura(['scan', '--json']);
+	assert.equal(r.code, 99);
+	assert.match(r.stderr, /getconf finds the real macOS temp folder/);
 	assert.deepEqual(c.modes('staged'), []);
 });

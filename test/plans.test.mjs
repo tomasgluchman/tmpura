@@ -8,7 +8,12 @@ import {test} from 'node:test';
 import {makeCase, outcomes, reportPair} from './support/case.mjs';
 
 const json = r => JSON.parse(r.stdout);
-const planItems = (c, id) => JSON.parse(readFileSync(join(c.reports, `tmpura-${id}.plan.json`), 'utf8')).items.map(i => [i.task, i.id]).sort();
+/** The {task, id} pairs of a stored plan; its own id must be the one in its file name. */
+const planItems = (c, id) => {
+	const plan = JSON.parse(readFileSync(join(c.reports, `tmpura-${id}.plan.json`), 'utf8'));
+	assert.equal(plan.id, id);
+	return plan.items.map(i => [i.task, i.id]).sort();
+};
 
 test('a plan holds exactly the accepted items and replays only what is unchanged', async t => {
 	const c = makeCase(t);
@@ -17,6 +22,7 @@ test('a plan holds exactly the accepted items and replays only what is unchanged
 	const [replaced, removed, opened, grown, busy, neighbour] = ['replaced', 'removed', 'opened', 'grown', 'busy', 'neighbour'].map(n => c.input('p', n));
 	const ghost = join(c.inputs('p'), 'ghost');
 	const busyHolder = await c.hold(busy, token);
+	const before = c.snapshot([opened, busy, neighbour]);
 	const selection = JSON.stringify([replaced, removed, opened, grown, busy, ghost].map(id => ({task: 'p', id})));
 	const accepted = [replaced, removed, opened, grown].map(id => ['p', id]).sort();
 	writeFileSync(join(c.dir, 'selection.json'), selection);
@@ -54,8 +60,9 @@ test('a plan holds exactly the accepted items and replays only what is unchanged
 		[grown]: ['ok', null],
 	});
 	assert.deepEqual(c.calls('p'), [grown]);
-	assert.ok(existsSync(join(c.moved('p'), 'grown')));
-	for (const f of [opened, busy, neighbour]) assert.ok(readFileSync(f, 'utf8').startsWith(f.split('/').at(-1)), f);
+	assert.deepEqual(c.movedFiles('p'), ['grown']);
+	assert.equal(existsSync(grown), false);
+	assert.deepEqual(c.contents([opened, busy, neighbour]), before);
 	assert.equal(readFileSync(replaced, 'utf8'), 'replacement');
 	reportPair(join(c.reports, `tmpura-${report.id}.txt`));
 });
@@ -80,12 +87,15 @@ test('clean refuses wrong usage (exit 2) and bad plans (exit 3) before any task 
 	await refused(['clean', '--select', '-', '--json'], 2, /a real run needs a plan/, selection);
 	await refused(['clean', '--select', '-', '--dry-run'], 2, /the selection must be a JSON array/, '{"task": "p"}');
 	await refused(['clean', '--select', '-', '--dry-run'], 2, /JSON/, 'not json');
+	await refused(['clean', '--select', '-', '--dry-run'], 2, /the selection must be a JSON array/, JSON.stringify([{task: 'p', id: item}, {task: 'p', id: 5}]));
 	await refused(['clean', '--plan', 'latest'], 3, /not a plan id: latest/);
 	await refused(['clean', '--plan', '20260101-000000'], 3, /unknown plan 20260101-000000/);
 	writeFileSync(join(c.reports, 'tmpura-20260101-000001.plan.json'), '{');
 	await refused(['clean', '--plan', '20260101-000001'], 3, /plan 20260101-000001 cannot be read/);
 	writeFileSync(join(c.reports, 'tmpura-20260101-000002.plan.json'), JSON.stringify({created: new Date().toISOString(), items: 'all'}));
 	await refused(['clean', '--plan', '20260101-000002'], 3, /plan 20260101-000002 is not valid/);
+	writeFileSync(join(c.reports, 'tmpura-20260101-000003.plan.json'), JSON.stringify({created: new Date().toISOString(), items: [{task: 'p', id: item}, {task: 'p'}]}));
+	await refused(['clean', '--plan', '20260101-000003'], 3, /plan 20260101-000003 is not valid/);
 	const old = JSON.parse(readFileSync(plan, 'utf8'));
 	writeFileSync(plan, JSON.stringify({...old, created: new Date(Date.now() - 72 * 3600 * 1000).toISOString()}));
 	await refused(['clean', '--plan', id], 3, new RegExp(`plan ${id} has expired`));
@@ -98,4 +108,31 @@ test('an unknown task in a selection is reported and fails the run (exit 1)', as
 	const r = await c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify([{task: 'nope', id: '/nope'}])});
 	assert.equal(r.code, 1, r.stderr);
 	assert.deepEqual(outcomes(json(r).items), {'/nope': ['skipped', 'no such task: nope']});
+});
+
+test('a plan item belongs to its task: another task listing the same path is not cleaned', async t => {
+	const c = makeCase(t);
+	c.task('q');
+	const shared = c.input('q', 'shared');
+	c.task('p', {scan: `printf '%s\\0' ${JSON.stringify(shared)} | sized`}); // lists q's file too
+	const dry = await c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify([{task: 'q', id: shared}])});
+	assert.equal(dry.code, 0, dry.stderr);
+	const plan = json(dry);
+	assert.deepEqual(planItems(c, plan.id), [['q', shared]]);
+	const real = await c.tmpura(['clean', '--plan', plan.id, '--json']);
+	assert.equal(real.code, 0, real.stderr);
+	assert.deepEqual(json(real).items.map(i => [i.task, i.id, i.status]), [['q', shared, 'ok']]);
+	assert.deepEqual(c.calls('q'), [shared]);
+	assert.deepEqual(c.calls('p'), []);
+	assert.ok(c.modes('p').includes('meta') && !c.modes('p').includes('scan'), 'a task not in the plan is not even scanned');
+});
+
+test('a selection of only unknown items of a healthy task is not a failure (exit 0)', async t => {
+	const c = makeCase(t);
+	c.task('p');
+	const ghost = join(c.inputs('p'), 'ghost');
+	const r = await c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify([{task: 'p', id: ghost}])});
+	assert.equal(r.code, 0, r.stderr);
+	assert.deepEqual(outcomes(json(r).items), {[ghost]: ['skipped', 'not found by the scan']});
+	assert.deepEqual(planItems(c, json(r).id), []);
 });

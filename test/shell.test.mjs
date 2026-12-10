@@ -2,7 +2,7 @@
 // task protocol (bash <task> run|scan) with fixture tasks.
 
 import assert from 'node:assert/strict';
-import {chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync} from 'node:fs';
+import {existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {makeCase} from './support/case.mjs';
@@ -45,13 +45,15 @@ test('sized() skips names with a tab or newline and leaves their valid prefix al
 	const c = makeCase(t);
 	c.task('names');
 	const pre = c.input('names', 'pre', 4);
-	c.input('names', 'pre\tsuffix', 16);
-	c.input('names', 'pre\nnext', 16);
+	const tab = c.input('names', 'pre\tsuffix', 16);
+	const newline = c.input('names', 'pre\nnext', 16);
 	const other = c.input('names', 'other', 8);
+	const before = c.snapshot([pre, tab, newline, other]);
 	const r = await c.bash('names', 'scan');
 	assert.equal(r.code, 0);
 	const items = r.lines.filter(([k]) => k === 'item').map(([, kb, , id]) => [id, Number(kb)]);
 	assert.deepEqual(items.sort(), [[other, 8], [pre, 4]]);
+	assert.deepEqual(c.contents([pre, tab, newline, other]), before);
 });
 
 test('in use: lsof output decides, and everything is in use when lsof lists nothing', async t => {
@@ -59,18 +61,16 @@ test('in use: lsof output decides, and everything is in use when lsof lists noth
 	c.task('busy', {blockedBy: 'some-app', blockedName: 'Some App'});
 	const open = c.input('busy', 'open');
 	const free = c.input('busy', 'free');
-	const bin = join(c.dir, 'bin');
-	mkdirSync(bin);
-	const stub = (name, body) => (writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`), chmodSync(join(bin, name), 0o755));
-	const inUse = async () => Object.fromEntries((await c.bash('busy', 'scan', {path: `${bin}:${process.env.PATH}`})).lines.filter(([k]) => k === 'item').map(([, , , id, use]) => [id, use]));
+	// Stub pgrep and lsof (bin/ is first on PATH); OPEN_PATH is the file the stub lsof lists.
+	const inUse = async () => Object.fromEntries((await c.bash('busy', 'scan', {env: {OPEN_PATH: open}})).lines.filter(([k]) => k === 'item').map(([, , , id, use]) => [id, use]));
 
-	stub('pgrep', 'echo 4242');
-	stub('lsof', `printf 'p4242\\nn%s\\n' '${open}'`);
+	c.stub('pgrep', 'echo 4242');
+	c.stub('lsof', `printf 'p4242\\nn%s\\n' "$OPEN_PATH"`);
 	assert.deepEqual(await inUse(), {[open]: 'Some App', [free]: ''});
 
-	stub('lsof', 'exit 0'); // the app runs, but its files cannot be listed
+	c.stub('lsof', 'exit 0'); // the app runs, but its files cannot be listed
 	assert.deepEqual(await inUse(), {[open]: 'Some App', [free]: 'Some App'});
 
-	stub('pgrep', 'exit 1'); // the app is not running
+	c.stub('pgrep', 'exit 1'); // the app is not running
 	assert.deepEqual(await inUse(), {[open]: '', [free]: ''});
 });
