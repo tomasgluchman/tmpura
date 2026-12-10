@@ -236,9 +236,15 @@ npm install                   # also builds dist/
 npm link                      # puts `tmpura` on PATH, pointing to this folder
 npm run dev -- --dry-run      # run from source (tsx)
 npm run typecheck
+npm test                      # regression tests (macOS)
 npm run build                 # dist/, used by the `tmpura` bin
 ```
 
 `src/engine.ts` loads, scans and runs tasks and writes reports; `src/dashboard.tsx` is the Ink UI;
 `src/headless.ts` is the mode without UI; `src/cli.ts` the subcommands; `src/plan.ts` plans. Each task is a small bash script in `tasks/`; the protocol, variables and helpers
 are documented in [`lib/task.sh`](lib/task.sh).
+
+`npm test` runs the regression tests in `test/` (Node's test runner, macOS only). They guard the
+safeguards (path identity, plans, in-use protection, `safe_rm`) and the JSON output. Each test runs its
+own copy of tmpura in a temporary folder with its own HOME and harmless fixture tasks: the built-in
+tasks and your files are never touched. How a test case is set up: `test/support/case.mjs`.

@@ -16,14 +16,15 @@ tmpura is in `0.x`: the CLI, and later the JSON output and the MCP tools, can st
 1. Check:
    - `main` is clean and pushed;
    - `npm run typecheck` passes;
-   - `npm pack --dry-run` lists only `dist`, `lib`, `tasks`, README, TASKS.md, LICENSE and
+   - `npm test` passes (macOS only: the tests use `lsof`, `pgrep` and the macOS log folder);
+   - `npm pack --dry-run` lists only `dist`, `lib`, `tasks`, README, TASKS.md, JSON.md, LICENSE and
      `package.json`;
    - `npm run dev -- --headless --dry-run` works.
 2. Bump and tag: `npm version patch|minor -m "chore: release %s"`. This creates the version commit
    and the annotated tag `vX.Y.Z`.
 3. Push: `git push --follow-tags`.
 4. Publish: `npm publish`. It asks for the 2FA code. `prepare` builds `dist/`, and
-   `prepublishOnly` runs the typecheck.
+   `prepublishOnly` runs the typecheck and `npm test`; if either fails, nothing is published.
 5. Write the release notes, from the `feat` and `fix` commits since the previous tag:
 
    ```sh

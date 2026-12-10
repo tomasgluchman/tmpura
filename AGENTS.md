@@ -5,5 +5,8 @@
   assumed installed (`command -v` first).
 - **Running tmpura** to check a change: use `--dry-run`, which deletes nothing. A real run deletes
   files on this machine, so it is the user's call.
+- **Tests**: a change to `src/` or `lib/` comes with tests in `test/` that fail without it, and
+  `npm test` passes (macOS). Cases and fixture tasks: `test/support/case.mjs`. A change that tests
+  cannot reach (Ink rendering, a built-in task on a live machine) names its manual check instead.
 - The task protocol, variables and helpers are documented in `lib/task.sh`; keep that header in
   step when you change them.
