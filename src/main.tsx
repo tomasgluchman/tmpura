@@ -51,6 +51,7 @@ const usage = (code: number) => {
 		`built-in tasks ${PATHS.builtInTasks}`,
 		`logs, reports  ${PATHS.logs}`,
 		`JSON formats   ${PATHS.json}`,
+		`agent guide    ${PATHS.agentGuide} (for AI agents working with tmpura for you)`,
 	].join('\n');
 	(code ? console.error : console.log)(text);
 	process.exit(code);

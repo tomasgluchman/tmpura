@@ -1,5 +1,9 @@
 # AGENTS.md
 
+For agents that develop tmpura. Agents that use tmpura for a user read [AGENT_GUIDE.md](AGENT_GUIDE.md)
+(shipped in the package, path in `tmpura -h`); keep it in step when you change the subcommands, the
+JSON formats or the safety rules.
+
 - **Creating a cleanup task** for a user's machine, or adding a built-in one to `tasks/`: follow
   [TASKS.md](TASKS.md). Built-in tasks must work on any Mac: no user-specific paths or tools
   assumed installed (`command -v` first).

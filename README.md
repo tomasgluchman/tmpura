@@ -53,6 +53,9 @@ tmpura tasks --json                       # built-in and own tasks, which own ta
 tmpura task test my_task.sh --json        # check a task: syntax, meta, scan (never run)
 ```
 
+An agent working for you finds its rules and workflow in [AGENT_GUIDE.md](AGENT_GUIDE.md) (path in
+`tmpura -h`): scan, recommend, dry run, your approval, then the plan.
+
 **Plans.** Every dry run (dashboard, headless or `clean --select`) writes a plan of the items it would
 clean and prints its id. `tmpura clean --plan <id>` cleans only those items: one that is gone, was
 replaced by another file or folder (another inode) or is in use now is skipped, with the reason in the

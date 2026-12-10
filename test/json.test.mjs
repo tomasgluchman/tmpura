@@ -2,7 +2,7 @@
 // progress goes to stderr. The scan estimate per level against hand-counted fixtures.
 
 import assert from 'node:assert/strict';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {FINDING, makeCase} from './support/case.mjs';
@@ -83,4 +83,18 @@ test('the scan estimate per level matches the hand-counted fixtures', async t =>
 		all: {items: 6, kb: 157, unknownSize: 2},
 	});
 	assert.equal(doc.tasks.find(x => x.id === 'e3').error, 'fixture scan failure');
+});
+
+test('-h prints the paths an agent needs, and the package ships the guides', async t => {
+	const c = makeCase(t);
+	const r = await c.tmpura(['-h']);
+	assert.equal(r.code, 0, r.stderr);
+	for (const [label, file] of [['agent guide', 'AGENT_GUIDE.md'], ['JSON formats', 'JSON.md']])
+		assert.match(r.stdout, new RegExp(`^${label} +${join(c.pkg, file)}`, 'm'));
+	assert.match(r.stdout, /how to write one: .*\/TASKS\.md\)$/m);
+	const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'));
+	for (const file of ['AGENT_GUIDE.md', 'JSON.md', 'TASKS.md']) {
+		assert.ok(pkg.files.includes(file), `${file} is in package.json "files"`);
+		assert.ok(existsSync(join(import.meta.dirname, '..', file)), `${file} exists`);
+	}
 });

@@ -31,7 +31,8 @@
     "lib",
     "tasks",
     "TASKS.md",
-    "JSON.md"
+    "JSON.md",
+    "AGENT_GUIDE.md"
   ],
   "engines": {
     "node": ">=22"
