@@ -1,0 +1,23 @@
+// Child for tests that drive Engine.run directly (as the dashboard does): loads and scans the staged tasks,
+// prints {"event":"scanned"}, waits for one stdin line {"select": [item ids]} (the test changes files
+// meanwhile), runs the selected items and prints {"event":"done"} with the items and the report.
+// argv[2]: {"dryRun": boolean, "origin": Origin}
+
+import {join} from 'node:path';
+import {createInterface} from 'node:readline';
+import {pathToFileURL} from 'node:url';
+
+const {Engine} = await import(pathToFileURL(join(process.env.TMPURA_TEST_PKG, 'src/engine.ts')).href);
+const {dryRun, origin} = JSON.parse(process.argv[2]);
+const send = data => new Promise(done => process.stdout.write(`${JSON.stringify(data)}\n`, done));
+const items = engine => engine.tasks.flatMap(t => t.items.map(i => ({task: t.id, id: i.id, inUse: i.inUse, status: i.status, error: i.error ?? null})));
+
+const engine = new Engine(() => {}, {dryRun});
+await engine.load();
+await engine.scan();
+await send({event: 'scanned', items: items(engine)});
+const {select} = JSON.parse((await createInterface({input: process.stdin})[Symbol.asyncIterator]().next()).value);
+for (const t of engine.tasks) for (const i of t.items) i.selected = select.includes(i.id);
+await engine.run(origin);
+await send({event: 'done', items: items(engine), report: engine.reportFile});
+process.exit(0);

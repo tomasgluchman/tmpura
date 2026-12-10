@@ -1,0 +1,50 @@
+// Reports of dry, real and scan-only runs: the .txt and .json pair agree, a failing item does not stop the
+// next one, and startedBy names the entry point. (The dashboard's startedBy: engine.test.mjs.)
+
+import assert from 'node:assert/strict';
+import {renameSync} from 'node:fs';
+import {join} from 'node:path';
+import {test} from 'node:test';
+import {FINDING, makeCase, outcomes, reportPair, reportPath} from './support/case.mjs';
+
+test('dry and real run reports of the CLI agree, and a failing item does not stop the next one', async t => {
+	const c = makeCase(t);
+	c.task('r');
+	// Sizes set the run order: ok1, fail-x, ok2, gone.
+	const [ok1, fail, ok2, gone] = [['ok1', 16], ['fail-x', 12], ['ok2', 8], ['gone', 4]].map(([n, kb]) => c.input('r', n, kb));
+	const dry = await c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify([ok1, fail, ok2, gone].map(id => ({task: 'r', id})))});
+	assert.equal(dry.code, 0, dry.stderr);
+	const dryReport = reportPair(join(c.reports, `tmpura-${JSON.parse(dry.stdout).id}.txt`));
+	assert.deepEqual(dryReport.startedBy, {via: 'cli'});
+	assert.deepEqual(Object.values(outcomes(dryReport.items)).map(([s]) => s), ['ok', 'ok', 'ok', 'ok']);
+
+	renameSync(gone, join(c.kept, 'gone'));
+	const real = await c.tmpura(['clean', '--plan', dryReport.id, '--json']);
+	assert.equal(real.code, 1, 'a failed item makes the exit code 1');
+	const report = reportPair(join(c.reports, `tmpura-${JSON.parse(real.stdout).id}.txt`));
+	assert.deepEqual(outcomes(report.items), {
+		[ok1]: ['ok', null],
+		[fail]: ['failed', 'fixture failure'],
+		[ok2]: ['ok', null],
+		[gone]: ['skipped', 'changed since plan: no longer found by the scan'],
+	});
+	assert.deepEqual(c.calls('r'), [ok1, fail, ok2]);
+	assert.deepEqual(report.startedBy, {via: 'cli'});
+	assert.deepEqual(report.summary.cleaned, {items: 2, expectedKb: 24});
+});
+
+test('headless with nothing selected writes a scan-only report and runs nothing', async t => {
+	const c = makeCase(t);
+	c.task('s');
+	const item = c.input('s', 'item');
+	const r = await c.tmpura(['--headless', '--level', 'none']);
+	assert.equal(r.code, 0, r.stderr);
+	const report = reportPair(reportPath(r.stdout));
+	assert.equal(report.scanOnly, true);
+	assert.deepEqual(report.startedBy, {via: 'headless', terminal: false, level: 'none'});
+	assert.deepEqual(report.findings, [FINDING]);
+	assert.deepEqual(outcomes(report.items), {[item]: ['found', null]});
+	assert.equal(report.plan.created, null);
+	assert.deepEqual(c.modes('s'), ['meta', 'scan']);
+	assert.deepEqual(c.calls('s'), []);
+});
