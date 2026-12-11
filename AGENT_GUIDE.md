@@ -10,7 +10,8 @@ JSON formats (JSON.md), the task guide (TASKS.md) and the reports are.
   for exactly that.** Without a terminal (your shell is not one), plain `tmpura` runs headless and
   cleans the recommended items for real. Use the subcommands below.
 - **A real cleanup only runs a plan the user approved**: `tmpura clean --plan <id>`, after the user
-  has seen that plan's items and said yes in this conversation. No plan, no approval, no run.
+  has seen that plan's items and said yes in this conversation, or chose "Clean now" for exactly
+  the items you showed them (step 3). No plan, no approval, no run.
 - **Commands that need root** (`sudo …` in a report or a finding) go to the user, with their
   warning. Never run them yourself.
 - **Commands in analysis findings** (`kill <pid>`, `brew upgrade`, deleting a VM) are the user's
@@ -24,8 +25,16 @@ JSON formats (JSON.md), the task guide (TASKS.md) and the reports are.
    `tmpura analyze --json` when the user asks why the disk is full or what else takes space; it is
    the slow one (often over a minute).
 2. **Interpret.** Read the tasks and items (see "Reading a scan"). Sum up per task, biggest first.
-3. **Propose.** Recommend items by the rules in "What to recommend". Say what each frees and what is
-   lost.
+3. **Propose.** Show the scan as in "Showing results": the recommended items and the items to
+   consider (rules in "What to recommend"), what each frees and what is lost. If the scan has an
+   item in task `tm_snapshots`, Time Machine local snapshots keep a copy of what is deleted: say the
+   space comes free only as macOS removes them (usually within a day), unless the user also selects
+   that item (it runs last; they lose the local hourly versions). Then offer the choices:
+   - **Dry run the recommended items** (first, the one you recommend).
+   - **Dry run the recommended items + the items to consider you name** (e.g. "+ thin Time Machine
+     snapshots"), when there are any.
+   - **Clean the recommended items now**: a real run without reviewing a plan. Make the dry run of
+     exactly the items shown (step 4), then run its plan at once (step 6) and report (step 7).
 4. **Dry run.** Put the items the user agreed to in a selection, a JSON array of `{"task", "id"}`
    taken from the scan's `tasks[].id` and `tasks[].items[].id`, and make a plan:
 
@@ -40,12 +49,10 @@ JSON formats (JSON.md), the task guide (TASKS.md) and the reports are.
    expected kB. A selection that is not valid JSON exits with `2` and prints nothing on stdout.
 5. **Approval.** Show the plan to the user, with the sizes from the dry-run report (they can differ
    from the scan): every item with its size and risk, the skipped items with their reason, the
-   total, and the plan id. If the scan has an item in task `tm_snapshots`, Time Machine local
-   snapshots keep a copy of what is deleted: tell the user the space comes free only as macOS
-   removes them (usually within a day), unless they also select that item (it runs last; they lose
-   the local hourly versions). Ask for a yes. Changing the selection means a new dry run and a new plan.
-   A plan in which nothing would be cleaned (`summary.cleaned.items` is `0`) is not worth showing:
-   tell the user why the items were skipped.
+   total, and the plan id. Offer the choices **Run this plan** (first), **Change the selection**
+   and **Stop**. Changing the selection means a new dry run and a new plan. A plan in which nothing
+   would be cleaned (`summary.cleaned.items` is `0`) is not worth showing: tell the user why the
+   items were skipped.
 6. **Run the plan.** `tmpura clean --plan <id> --json`. It scans the plan's tasks again and cleans
    only the plan's items. An item that is gone, was replaced by another file or folder, or is in use
    now is skipped with the reason. A plan is valid for 24 hours; exit code `3` means it was refused
@@ -53,12 +60,36 @@ JSON formats (JSON.md), the task guide (TASKS.md) and the reports are.
 7. **Read the report.** The run prints its JSON report; later, read it with
    `tmpura report <id> --json` (not `--last`: another run, e.g. a cron job, may have come after).
    Tell the user what was cleaned and freed, what failed or was skipped and why, the `sudo`
-   commands, and `lowFreed` when less space came free than expected.
+   commands, and `lowFreed` when less space came free than expected. When `summary.free.heldKb` is
+   over `0` and the run did not include `tm_snapshots`, offer **Thin Time Machine snapshots** (a
+   new dry run with that item) as the next choice.
 
 Exit codes: `0` ok; `1` a scan or an item failed, or a selected task does not exist (read the
 report: the run itself completed); `2` wrong usage or an invalid selection; `3` plan refused; `130`
 cut short. The text on stderr is progress for humans (an unknown size shows there as `0 kB`); use
 the JSON on stdout.
+
+## Showing results
+
+- **Concise.** A table, a line of totals and caveats, the choices. Leave out JSON field names, the
+  ids of the selection and what the user did not ask about.
+- **Markdown tables** for scans, plans and reports: one row per task (per item when a task has
+  several worth telling apart), biggest first, sizes in MB or GB. For a scan:
+
+  | Task | Size | What you lose |
+  |---|---|---|
+  | npm cache | 1.2 GB | nothing, npm downloads it again |
+  | Homebrew: old versions | unknown | old versions of installed formulae |
+
+  Give the items to consider their own table under the recommended ones. A report adds a status
+  column (cleaned, skipped or failed, with the reason).
+- **Only what frees space.** A row needs a size of at least 1 MB or an unknown size (`kb: null`).
+  Tasks that found nothing or less than 1 MB go in one line below the tables ("Nothing to clean:
+  pip cache, Go cache, …") and are never offered or selected. `services` items free no space and
+  keep their own line (see "What to recommend").
+- **Choices as buttons.** At each decision point (steps 3, 5 and 7 of the workflow), end with the
+  choices listed there. When your client has a tool that asks the user with options, use it, with
+  the recommended choice first; otherwise end with a short numbered list of the same choices.
 
 ## Reading a scan
 
@@ -81,8 +112,8 @@ the JSON on stdout.
   deeper or forced variant, e.g. every old Homebrew version). `items[].label`, when not empty, is the
   text to show instead of the id (options always have one).
 - `items[].kb`: size in kB. `null` means unknown (tmpura cannot measure what a command frees): say
-  "unknown size", do not guess, and leave it out of totals. `0` is an empty cache folder: harmless,
-  include it or not.
+  "unknown size", do not guess, and leave it out of totals. `0` is an empty cache folder: nothing to
+  gain (see "Showing results").
 - `blockedBy`: the app (a `pgrep` pattern) whose open files the task never touches.
   `items[].inUse` names that app when it has the item open now: it will not be cleaned, and the user
   can quit the app and scan again. `inUse: null` means the app does not have that item open (the
@@ -111,15 +142,17 @@ the JSON on stdout.
 
 ## What to recommend
 
-- **On your own:** recommended items that are not in use and not options, in the sections `caches`
-  and `installs`.
-- **Only when the user asks for it explicitly:** options, items that are not recommended (old
-  Downloads, the Trash, Time Machine snapshots, `node_modules` of old projects), the
-  level `all`, and `services` items (mention one when the scan offers it, and say
-  it only restarts the service).
-- **Explaining:** sizes in MB or GB ("npm cache, 1.2 GB, npm downloads it again when needed"). Say
-  what comes back by itself and what is gone for good. Mention items of unknown size and items in
-  use separately, without adding them to the total.
+- **Recommended** (selected by default): recommended items that are not in use and not options, in
+  the sections `caches` and `installs`.
+- **To consider** (shown in their own table, selected only when the user picks them): items that
+  are not recommended (old Downloads, the Trash, Time Machine snapshots, `node_modules` of old
+  projects) and options, each with what is lost for good. Name the one or two worth it most in the
+  second choice of step 3, e.g. Time Machine snapshots when a cleanup would otherwise not free its
+  space at once.
+- **Only when the user asks for it:** the level `all`. `services` items: mention one when the scan
+  offers it, and say it only restarts the service.
+- **Explaining:** say what comes back by itself and what is gone for good. Mention items of unknown
+  size and items in use separately, without adding them to the total.
 
 ## Reading a report
 
