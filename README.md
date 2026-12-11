@@ -230,13 +230,14 @@ agents.
 ## FAQ
 
 **Why did less space come free than was cleaned?**
-Most often because of Time Machine local snapshots: they keep a copy of the deleted files, so the
-space comes free as macOS removes them, usually within a day. When the scan finds snapshots, the
+Often because of Time Machine local snapshots: they can keep a copy of the deleted files, so the
+space comes free as macOS removes them, usually within a day. Items moved to the Trash (old
+downloads) take their space until it is emptied. When the scan finds snapshots, the
 confirmation says so before the run, and `T` adds the task "Time Machine: thin local snapshots",
 which then runs after the other tasks and frees the space at once (you lose the local hourly
-versions; backups on the Time Machine disk stay). The report shows what is not free yet. Growing
-swap and other apps writing to the disk also hide freed space. tmpura checks these and says which
-one applies.
+versions; backups on the Time Machine disk stay). The report shows how much is not free yet and the
+possible causes: tmpura cannot measure what each one holds. Growing swap and other apps writing to
+the disk also hide freed space; tmpura names them when it sees them.
 
 **What can tmpura delete?**
 Only items you selected, or the recommended ones with `--headless --run`. Paths must be at least two levels

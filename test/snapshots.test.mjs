@@ -41,7 +41,7 @@ test('no snapshots: no hint', async t => {
 	assert.equal(report.log.some(l => hint.test(l)), false);
 });
 
-test('a snapshot older than the run: the report tells how much is not free yet and why', async t => {
+test('a snapshot older than the run: the report tells how much is not free yet, with the snapshot as a possible cause', async t => {
 	const c = makeCase(t);
 	const old = new Date(Date.now() - 3600 * 1000);
 	const pad = n => String(n).padStart(2, '0');
@@ -57,12 +57,31 @@ test('a snapshot older than the run: the report tells how much is not free yet a
 	const report = reportPair(done.report);
 	const txt = readFileSync(done.report, 'utf8');
 
-	assert.ok(report.summary.free.heldKb > 70000, `heldKb ${report.summary.free.heldKb}`);
-	assert.match(report.lowFreed[0], /^Time Machine keeps 1 local snapshot .* so ~\d+ MB is not free yet: it comes back as macOS removes them, usually within a day\./);
+	// The fixture moves the file within the disk, as a move to the Trash does: the snapshot is a possible
+	// cause, not the measured one.
+	assert.ok(report.summary.free.notFreeKb > 70000, `notFreeKb ${report.summary.free.notFreeKb}`);
+	assert.equal('heldKb' in report.summary.free, false);
+	assert.match(report.lowFreed[0], /^Time Machine has 1 local snapshot taken before the run .*: they can keep a copy of deleted files/);
+	assert.match(report.lowFreed.at(-1), /^Items moved to the Trash take their space until it is emptied/);
 	assert.match(txt, /^Cleaned: +1 items, ~80 MB$/m);
 	assert.match(txt, /^Free space: +[\d.]+ [kMG]B before, [\d.]+ [kMG]B after \([+−][\d.]+ [kMG]B\)$/m);
-	assert.match(txt, /^Not yet free: ~\d+ MB, held by Time Machine local snapshots \(see below\)$/m);
+	assert.match(txt, /^Not free yet: ~\d+ MB, cause not measured \(possible causes below\)$/m);
+	assert.doesNotMatch(txt, /held by/);
 	assert.doesNotMatch(txt, /24 h/);
 	const ok = report.log.find(l => l.includes('✓'));
 	assert.match(ok, /✓ .*big \(80 MB\)$/, 'no free-space change per item');
+});
+
+test('no snapshot: the gap is still reported, with the Trash among the possible causes', async t => {
+	const c = makeCase(t);
+	c.stub('tmutil', 'exit 0'); // no local snapshots (this Mac may have real ones)
+	c.task('big', {scan: 'printf "item\\t81920\\tyes\\t%s\\t\\n" "$IN/big"'});
+	const big = c.input('big', 'big');
+	const e = c.engine({dryRun: false, origin: {via: 'dashboard'}});
+	await e.event('scanned');
+	e.send({select: [big]});
+	const report = reportPair((await e.event('done')).report);
+	assert.ok(report.summary.free.notFreeKb > 70000, `notFreeKb ${report.summary.free.notFreeKb}`);
+	assert.equal(report.lowFreed.some(l => /Time Machine/.test(l)), false);
+	assert.match(report.lowFreed.at(-1), /^Items moved to the Trash/);
 });

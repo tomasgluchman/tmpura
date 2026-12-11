@@ -62,9 +62,11 @@ JSON formats (JSON.md), the task guide (TASKS.md) and the reports are.
 7. **Read the report.** The run prints its JSON report; later, read it with
    `tmpura report <id> --json` (not `--last`: another run, e.g. a cron job, may have come after).
    Tell the user what was cleaned and freed, what failed or was skipped and why, the `sudo`
-   commands, and `lowFreed` when less space came free than expected. When `summary.free.heldKb` is
-   over `0` and the run did not include `tm_snapshots`, offer **Thin Time Machine snapshots** (a
-   new dry run with that item) as the next choice.
+   commands, and `lowFreed` when less space came free than expected. `summary.free.notFreeKb` is
+   the gap, not what any one cause holds: say "not free yet, possibly because …". When `lowFreed`
+   names Time Machine snapshots and the run did not include `tm_snapshots`, you may offer **Thin
+   Time Machine snapshots** (a new dry run with that item) as one choice, saying it frees space
+   only if the snapshots hold the deleted files (items moved to the Trash need the Trash emptied).
 
 Exit codes: `0` ok; `1` a scan or an item failed, or a selected task does not exist (read the
 report: the run itself completed); `2` wrong usage or an invalid selection; `3` plan refused; `130`
@@ -170,8 +172,8 @@ first: `tmpura reports --json`):
 - `summary`: `items` (a number), `expectedKb`, `cleaned` and `recommended` (each `{items,
   expectedKb}`; in a dry run `cleaned` means "would be cleaned"), `failed`, `skipped`, `interrupted`
   (numbers), `stoppedByUser`, and `free` (`beforeKb`, `afterKb`, `freedKb`: the measured change of
-  free space, `0` in a dry run; `heldKb`: cleaned but not free yet because Time Machine local
-  snapshots keep it, `null` when they do not). Report what was cleaned and the change of free space
+  free space, `0` in a dry run; `notFreeKb`: cleaned but not seen in the free space when much
+  less came free than cleaned, `null` otherwise; the cause is not measured). Report what was cleaned and the change of free space
   as two numbers; never call the cleaned size "freed".
 - `items[]`: `task`, `taskTitle`, `id`, `name` (the text to show: the command or the path),
   `recommended`, `riskNote`, `status` (`ok`: cleaned, or would be in a dry run; `failed`, `skipped`,
@@ -179,10 +181,10 @@ first: `tmpura reports --json`):
   run; noisy, do not report it per item). `interrupted` means the item may be partly cleaned;
   running it again is safe.
 - `sudo[]`: `command` and `warning` for the user to run themselves.
-- `lowFreed[]`: why less space came free than the items' size. Usually Time Machine local snapshots
-  keep the deleted files (the space comes free as macOS removes them, usually within a day, or after
-  the task "Time Machine: thin local snapshots"), swap grew, or other apps wrote to the disk
-  meanwhile. Pass the reasons on in plain words.
+- `lowFreed[]`: possible causes when less space came free than the items' size: Time Machine local
+  snapshots taken before the run (they can keep deleted files until macOS removes them, usually
+  within a day), measured swap growth or a drop in free space, and always the Trash, other apps'
+  writes and shared copies. Pass them on in plain words, as possible causes.
 - `scanErrors[]`: tasks whose scan failed. `findings`: the analysis, in a scan-only report.
 
 ## Own tasks

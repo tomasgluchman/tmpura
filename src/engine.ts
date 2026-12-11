@@ -247,19 +247,21 @@ function snapshotsBefore(started: Date) {
 	return new Date(+y, +mo - 1, +d, +h, +mi) < started ? {count: snapshots.length, newest: `${h}:${mi}`} : null;
 }
 
-/** Likely reasons why deleting items freed less disk space than their size. held: what the snapshots keep, if they do. */
-function explainLowFreed(snapshots: ReturnType<typeof snapshotsBefore>, held: number, freed: number, swapAtRun: number | null) {
+/**
+ * Possible reasons why the free space grew by less than the cleaned size. tmpura cannot measure how much
+ * each one holds, so none of them is given as the amount.
+ */
+function explainLowFreed(snapshots: ReturnType<typeof snapshotsBefore>, freed: number, swapAtRun: number | null) {
 	const why: string[] = [];
 	if (snapshots) {
 		const n = snapshots.count === 1 ? '1 local snapshot' : `${snapshots.count} local snapshots`;
-		why.push(`Time Machine keeps ${n} (newest ${snapshots.newest}) with a copy of the deleted files, so ~${humanKb(held)} is not free yet: it comes back as macOS removes them, usually within a day. To free it now, run "Time Machine: thin local snapshots".`);
+		why.push(`Time Machine has ${n} taken before the run (newest ${snapshots.newest}): they can keep a copy of deleted files until macOS removes them, usually within a day. If they do, "Time Machine: thin local snapshots" frees it now.`);
 	}
 	const swapNow = swapUsedKb();
 	if (swapAtRun !== null && swapNow !== null && swapNow - swapAtRun > 100 * 1024)
 		why.push(`Swap grew by ${humanKb(swapNow - swapAtRun)} during the run; swap files take space on the same disk. Quitting memory-heavy apps shrinks it (see Analysis).`);
 	if (freed < -10 * 1024) why.push(`Free space went down by ${humanKb(-freed)} during the run: other apps (or swap) wrote more than was deleted.`);
-	if (!why.length)
-		why.push('No specific cause found: other apps may have written to the disk meanwhile, or files shared with copies (APFS clones, hard links) free less than their size. Check the free space again in a minute.');
+	why.push('Items moved to the Trash take their space until it is emptied; other apps may have written to the disk meanwhile; files shared with copies (APFS clones, hard links) free less than their size.');
 	return why;
 }
 
@@ -278,7 +280,7 @@ export class Engine {
 	planId = '';
 	sudo: {task: string; command: string; warning: string}[] = []; // commands of the last run that need root
 	why: string[] = []; // reasons the last run freed less than expected
-	heldKb: number | null = null; // cleaned by the last run, but kept by Time Machine local snapshots
+	notFreeKb: number | null = null; // cleaned by the last run, but not (yet) seen in the free space; the cause is not measured
 	runStarted = 0; // ms
 	runEnded = 0;
 	log: string[] = []; // last lines, for display
@@ -446,7 +448,7 @@ export class Engine {
 		this.runLog = [];
 		this.sudo = [];
 		this.why = [];
-		this.heldKb = null;
+		this.notFreeKb = null;
 		this.planFile = this.planId = '';
 		this.runStarted = started.getTime();
 		const swapAtRun = swapUsedKb();
@@ -543,10 +545,9 @@ export class Engine {
 			this.freeNow = freeKb();
 			const freed = this.freeNow - this.freeAtRun;
 			if (freed < expected / 2) {
-				const snapshots = snapshotsBefore(started);
-				if (snapshots) this.heldKb = Math.max(0, expected - freed);
-				this.why = explainLowFreed(snapshots, this.heldKb ?? 0, freed, swapAtRun);
-				this.note(`== cleaned ~${humanKb(expected)}, free space ${signedKb(freed)}; why less: ==`);
+				this.notFreeKb = Math.max(0, expected - freed);
+				this.why = explainLowFreed(snapshotsBefore(started), freed, swapAtRun);
+				this.note(`== cleaned ~${humanKb(expected)}, free space ${signedKb(freed)}; possible causes: ==`);
 				for (const line of this.why) this.note(`    • ${line}`);
 			}
 		}
@@ -656,7 +657,7 @@ export class Engine {
 				skipped: skipped.length,
 				interrupted: interrupted.length,
 				stoppedByUser: this.stopping,
-				free: {beforeKb: this.freeAtRun, afterKb: this.freeNow, freedKb: freed, heldKb: this.heldKb},
+				free: {beforeKb: this.freeAtRun, afterKb: this.freeNow, freedKb: freed, notFreeKb: this.notFreeKb},
 			},
 			lowFreed: this.why,
 			sudo: this.sudo,
@@ -698,11 +699,11 @@ export class Engine {
 				`Skipped:     ${skipped.length}${this.stopping ? ' (stopped by the user)' : ''}`,
 				...(interrupted.length ? [`Interrupted: ${interrupted.length} (may be partly cleaned; running them again is safe)`] : []),
 				`Free space:  ${humanKb(this.freeAtRun)} before, ${humanKb(this.freeNow)} after (${signedKb(freed)})`,
-				...(this.heldKb !== null ? [`Not yet free: ~${humanKb(this.heldKb)}, held by Time Machine local snapshots (see below)`] : []),
+				...(this.notFreeKb !== null ? [`Not free yet: ~${humanKb(this.notFreeKb)}, cause not measured (possible causes below)`] : []),
 			]),
 			...(scanErrors.length ? ['', 'Scan errors', '-----------', ...scanErrors.map(e => `${e.title} [${e.task}]: ${e.error}`)] : []),
 			...(scanOnly && this.blocks.length ? ['', 'Analysis', '--------', ...blockLines(this.blocks)] : []),
-			...(this.why.length ? ['', 'Why less space was freed than expected', '--------------------------------------', ...this.why.map(w => `- ${w}`)] : []),
+			...(this.why.length ? ['', 'Why less space may have come free', '---------------------------------', ...this.why.map(w => `- ${w}`)] : []),
 			...(failed.length ? ['', 'Failures', '--------', ...failed.map(i => `${itemName(this.taskOf(i), i)}: ${i.error}`)] : []),
 			...(this.sudo.length ? [
 				'',

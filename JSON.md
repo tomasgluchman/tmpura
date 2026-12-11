@@ -144,10 +144,10 @@ no plan and no log.
     "recommended": {"items": 11, "expectedKb": 2350000},
     "failed": 1, "skipped": 1, "interrupted": 0, "stoppedByUser": false,
     "free": {"beforeKb": 16000000, "afterKb": 18100000, "freedKb": 2100000,
-             "heldKb": null}            // cleaned but not free yet: kept by Time Machine local
-                                        // snapshots taken before the run; null when none
+             "notFreeKb": null}         // cleaned but not seen in the free space when much less came
+                                        // free than cleaned; the cause is not measured (see lowFreed)
   },
-  "lowFreed": [],                       // why less space was freed than expected
+  "lowFreed": [],                       // possible causes when notFreeKb is set
   "sudo": [{"task": "…", "command": "sudo …", "warning": "…"}],   // for the user to run; never run them
   "scanErrors": [{"task": "…", "title": "…", "error": "…"}],
   "findings": null,                     // scan-only: the analysis findings, as in analyze
