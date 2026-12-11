@@ -557,6 +557,7 @@ export class Engine {
 			this.reportFile = this.writeReport(origin, started, [...selected, ...skipped], plan);
 			this.note(`report: ${this.reportFile}`);
 			if (this.planFile) this.note(`plan ${this.planId}: ${this.planFile} (run it with: tmpura clean --plan ${this.planId})`);
+			else if (this.dryRun) this.note('no plan: no item can be cleaned');
 		} catch (e) {
 			this.reportFile = '';
 			this.note(`! report not saved: ${(e as Error).message}`);
@@ -612,7 +613,8 @@ export class Engine {
 			}
 		}
 		const file = (ext: string) => join(REPORT_DIR, `tmpura-${id}.${ext}`);
-		const planFile = this.dryRun && !scanOnly ? file('plan.json') : '';
+		// A plan only when the dry run would clean something: a plan of nothing is an id that does nothing.
+		const planFile = this.dryRun && !scanOnly && items.some(i => i.status === 'ok') ? file('plan.json') : '';
 
 		const entries = items.map(i => {
 			const t = this.taskOf(i);
@@ -680,6 +682,7 @@ export class Engine {
 			`Command:     ${process.argv.slice(1).join(' ')}`,
 			...(plan ? [`Plan:        executes plan ${plan}`] : []),
 			...(planFile ? [`Plan:        ${id}, written to ${planFile}`, `             run it with: tmpura clean --plan ${id} (valid for ${PLAN_HOURS} hours)`] : []),
+			...(this.dryRun && !scanOnly && !planFile ? ['Plan:        none: no item can be cleaned'] : []),
 			...(this.update ? [`Update:      tmpura ${this.update} is available, run: tmpura upgrade`] : []),
 			'',
 			'Summary',

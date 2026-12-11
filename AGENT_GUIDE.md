@@ -46,14 +46,14 @@ JSON formats (JSON.md), the task guide (TASKS.md) and the reports are.
 
    The dry run scans the selected tasks again and prints its report: `plan.created.id` is the plan
    id (the report has the same id), `items[]` what would be cleaned (`status: "ok"`) or is skipped
-   (`skipped`, with `reason`: in use, not found, no such task), `summary.cleaned` the items and
-   expected kB. A selection that is not valid JSON exits with `2` and prints nothing on stdout.
+   (`skipped`, with `reason`: in use, not found), `summary.cleaned` the items and expected kB. When
+   every item is skipped there is no plan: `plan.created` is `null`. A selection that is not valid
+   JSON, or names a task that does not exist, exits with `2` and prints nothing on stdout.
 5. **Approval.** Show the plan to the user, with the sizes from the dry-run report (they can differ
    from the scan): every item with its size and risk, the skipped items with their reason, the
    total, and the plan id. Offer the choices **Run this plan** (first), **Change the selection**
-   and **Stop**. Changing the selection means a new dry run and a new plan. A plan in which nothing
-   would be cleaned (`summary.cleaned.items` is `0`) is not worth showing: tell the user why the
-   items were skipped.
+   and **Stop**. Changing the selection means a new dry run and a new plan. When the dry run made no
+   plan (nothing to clean), tell the user why the items were skipped.
 6. **Run the plan.** `tmpura clean --plan <id> --json`. It scans the plan's tasks again and cleans
    only the plan's items. An item that is gone, was replaced by another file or folder, or is in use
    now is skipped with the reason. A plan is valid for 24 hours; exit code `3` means it was refused

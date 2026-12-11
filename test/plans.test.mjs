@@ -2,7 +2,7 @@
 // files changed (the identity check in plan.select, next to the one in Engine.run), and refusals.
 
 import assert from 'node:assert/strict';
-import {appendFileSync, existsSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
+import {appendFileSync, existsSync, readdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {makeCase, outcomes, reportPair} from './support/case.mjs';
@@ -102,12 +102,28 @@ test('clean refuses wrong usage (exit 2) and bad plans (exit 3) before any task 
 	assert.ok(existsSync(item));
 });
 
-test('an unknown task in a selection is reported and fails the run (exit 1)', async t => {
+test('a selection naming an unknown task is refused (exit 2) with no report and no plan', async t => {
 	const c = makeCase(t);
 	c.task('p');
-	const r = await c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify([{task: 'nope', id: '/nope'}])});
+	const item = c.input('p', 'item');
+	const r = await c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify([{task: 'p', id: item}, {task: 'nope', id: '/nope'}, {task: 'gone', id: '/x'}])});
+	assert.equal(r.code, 2, r.stderr);
+	assert.match(r.stderr, /no such task: nope, gone/);
+	assert.equal(r.stdout, '');
+	assert.ok(!existsSync(c.reports) || readdirSync(c.reports).length === 0, 'no report, no plan');
+	assert.ok(!c.modes('p').includes('scan'), 'refused before the scan');
+});
+
+test('a plan whose task was removed since the dry run skips its items with "no such task"', async t => {
+	const c = makeCase(t);
+	c.task('p');
+	const item = c.input('p', 'item');
+	const dry = await c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify([{task: 'p', id: item}])});
+	renameSync(join(c.pkg, 'tasks/p.sh'), join(c.kept, 'p.sh'));
+	const r = await c.tmpura(['clean', '--plan', json(dry).id, '--json']);
 	assert.equal(r.code, 1, r.stderr);
-	assert.deepEqual(outcomes(json(r).items), {'/nope': ['skipped', 'no such task: nope']});
+	assert.deepEqual(outcomes(json(r).items), {[item]: ['skipped', 'no such task: p']});
+	assert.ok(existsSync(item));
 });
 
 test('a plan item belongs to its task: another task listing the same path is not cleaned', async t => {
@@ -127,14 +143,18 @@ test('a plan item belongs to its task: another task listing the same path is not
 	assert.ok(c.modes('p').includes('meta') && !c.modes('p').includes('scan'), 'a task not in the plan is not even scanned');
 });
 
-test('a selection of only unknown items of a healthy task is not a failure (exit 0)', async t => {
+test('a selection of only unknown items of a healthy task is not a failure (exit 0) and writes no plan', async t => {
 	const c = makeCase(t);
 	c.task('p');
 	const ghost = join(c.inputs('p'), 'ghost');
 	const r = await c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify([{task: 'p', id: ghost}])});
 	assert.equal(r.code, 0, r.stderr);
-	assert.deepEqual(outcomes(json(r).items), {[ghost]: ['skipped', 'not found by the scan']});
-	assert.deepEqual(planItems(c, json(r).id), []);
+	const report = json(r);
+	assert.deepEqual(outcomes(report.items), {[ghost]: ['skipped', 'not found by the scan']});
+	assert.equal(report.plan.created, null, 'nothing to clean: no plan');
+	assert.ok(!existsSync(join(c.reports, `tmpura-${report.id}.plan.json`)));
+	assert.match(r.stderr, /no plan: no item can be cleaned/);
+	assert.match(readFileSync(join(c.reports, `tmpura-${report.id}.txt`), 'utf8'), /^Plan: +none: no item can be cleaned$/m);
 });
 
 test('a plan is refused (exit 3) when its task changed or an own task replaced it since the dry run', async t => {

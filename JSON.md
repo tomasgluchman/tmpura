@@ -83,7 +83,9 @@ A JSON array of items from the scan, read from a file or stdin (`-`):
 ```
 
 The dry run deletes nothing and writes a report and a plan. An item the scan does not find or that
-is in use is skipped, with the reason. A real run needs a plan.
+is in use is skipped, with the reason; when every item is skipped, there is no plan
+(`plan.created` is `null`). A selection naming a task that does not exist is refused (exit `2`):
+no report, no plan. A real run needs a plan.
 
 ## Plan: `tmpura-<id>.plan.json`
 
@@ -133,7 +135,8 @@ no plan and no log.
   "dryRun": false,
   "scanOnly": false,
   "plan": {"executed": null,            // id of the plan this run executed
-           "created": null},            // dry run: {"id", "file"} of the plan it wrote
+           "created": null},            // dry run: {"id", "file"} of the plan it wrote; null when no
+                                        // item can be cleaned (all skipped): no plan is written
   "update": null,                       // a newer tmpura version, if known
   "summary": {
     "items": 12, "expectedKb": 2400000,

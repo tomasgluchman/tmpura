@@ -136,6 +136,9 @@ async function clean(o: Options) {
 	await engine.load();
 	const changed = plan && planChanged(plan, engine.tasks);
 	if (changed) return fail(changed, 3);
+	// A new selection must name existing tasks (a plan's task may have gone since: select() skips its items).
+	const unknown = plan ? [] : [...new Set(wanted.map(w => w.task))].filter(id => !engine.tasks.some(t => t.id === id));
+	if (unknown.length) return fail(`no such task: ${unknown.join(', ')} (tmpura tasks lists them); nothing was planned`, 2);
 	engine.tasks = engine.tasks.filter(t => wanted.some(w => w.task === t.id)); // scan only what is needed
 	await engine.scan();
 	engine.update = cachedUpdate();
