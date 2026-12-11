@@ -55,6 +55,7 @@ const usage = (code: number) => {
 		`logs, reports  ${PATHS.logs}`,
 		`JSON formats   ${PATHS.json}`,
 		`agent guide    ${PATHS.agentGuide} (for AI agents working with tmpura for you)`,
+		`agent skill    ${PATHS.skill} (the same guide as an Agent Skill; README: Agents)`,
 	].join('\n');
 	(code ? console.error : console.log)(text);
 	process.exit(code);

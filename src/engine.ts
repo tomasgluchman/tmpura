@@ -90,7 +90,7 @@ export const LOG_DIR = process.platform === 'darwin' ? join(homedir(), 'Library/
 export const REPORT_DIR = join(LOG_DIR, 'reports');
 export const taskHash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 /** Where things live, for --help (users and agents writing their own tasks look here). */
-export const PATHS = {userTasks: settings.tasksDir, guide: join(ROOT, 'TASKS.md'), agentGuide: join(ROOT, 'AGENT_GUIDE.md'), json: join(ROOT, 'JSON.md'), lib: LIB, builtInTasks: join(ROOT, 'tasks'), logs: LOG_DIR};
+export const PATHS = {userTasks: settings.tasksDir, guide: join(ROOT, 'TASKS.md'), agentGuide: join(ROOT, 'AGENT_GUIDE.md'), skill: join(ROOT, 'skills/tmpura/SKILL.md'), json: join(ROOT, 'JSON.md'), lib: LIB, builtInTasks: join(ROOT, 'tasks'), logs: LOG_DIR};
 export const SCHEMA = 1; // version of the JSON formats (JSON.md)
 export const PLAN_HOURS = 24; // a plan older than this is refused
 /** Thins Time Machine local snapshots, which keep a copy of what other tasks delete: it runs after them. */

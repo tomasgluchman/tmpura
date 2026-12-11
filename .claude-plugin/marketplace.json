@@ -1,0 +1,13 @@
+{
+  "name": "tmpura",
+  "description": "tmpura: disk cleanup on macOS for terminal agents",
+  "owner": {
+    "name": "Tomas Gluchman"
+  },
+  "plugins": [
+    {
+      "name": "tmpura",
+      "source": "./"
+    }
+  ]
+}

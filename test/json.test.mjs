@@ -89,7 +89,7 @@ test('-h prints the paths an agent needs, and the package ships the guides', asy
 	const c = makeCase(t);
 	const r = await c.tmpura(['-h']);
 	assert.equal(r.code, 0, r.stderr);
-	for (const [label, file] of [['agent guide', 'AGENT_GUIDE.md'], ['JSON formats', 'JSON.md']])
+	for (const [label, file] of [['agent guide', 'AGENT_GUIDE.md'], ['agent skill', 'skills/tmpura/SKILL.md'], ['JSON formats', 'JSON.md']])
 		assert.match(r.stdout, new RegExp(`^${label} +${join(c.pkg, file)}`, 'm'));
 	assert.match(r.stdout, /how to write one: .*\/TASKS\.md\)$/m);
 	const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'));

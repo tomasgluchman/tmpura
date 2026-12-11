@@ -60,7 +60,8 @@ tmpura task test my_task.sh --json        # check a task: syntax, meta, scan (ne
 ```
 
 An agent working for you finds its rules and workflow in [AGENT_GUIDE.md](AGENT_GUIDE.md) (path in
-`tmpura -h`): scan, recommend, dry run, your approval, then the plan.
+`tmpura -h`): scan, recommend, dry run, your approval, then the plan. See [Agents](#agents) to install
+it as a skill.
 
 **Plans.** Every dry run (dashboard, headless or `clean --select`) writes a plan of the items it would
 clean and prints its id. `tmpura clean --plan <id>` cleans only those items: one that is gone, was
@@ -73,6 +74,48 @@ any download.
 Headless runs never go to the network; they mention an update the dashboard found, in the output and
 the report. `"updateCheck": false` in the [config file](#config-file) or `TMPURA_NO_UPDATE_CHECK=1`
 turns the automatic check off.
+
+## Agents
+
+The agent guide also comes as an Agent Skill, so a terminal agent (Claude Code, Codex, …) uses it when
+you ask why your disk is full or to free up space, without being told where the guide is. tmpura itself
+still has to be installed (`npm install -g tmpura`).
+
+**Claude Code**, as a plugin from this repository:
+
+```
+/plugin marketplace add tomasgluchman/tmpura
+/plugin install tmpura@tmpura
+```
+
+or `claude plugin marketplace add tomasgluchman/tmpura` and `claude plugin install tmpura@tmpura` in a
+shell. Permission rules for `~/.claude/settings.json`, so that the commands that change nothing run
+without asking and a real cleanup always asks:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(tmpura -h)", "Bash(tmpura -v)",
+      "Bash(tmpura scan *)", "Bash(tmpura analyze *)", "Bash(tmpura clean --select *)",
+      "Bash(tmpura reports *)", "Bash(tmpura report *)", "Bash(tmpura log *)",
+      "Bash(tmpura tasks *)", "Bash(tmpura task test *)"
+    ],
+    "ask": ["Bash(tmpura clean --plan *)", "Bash(tmpura *--run*)"]
+  }
+}
+```
+
+`clean --select` is always safe to allow: without `--dry-run` tmpura refuses it, and a real cleanup
+needs `clean --plan`. An `ask` rule wins over a matching `allow` rule, so the cleanup asks even in modes
+that approve other commands. `task test` runs the task's own `meta` and `scan`: allow it only if you
+read the tasks your agent writes.
+
+**Codex** (untested): copy the skill folder into your Codex skills, e.g.
+`cp -R "$(npm root -g)/tmpura/skills/tmpura" ~/.codex/skills/`.
+
+**Other agents:** point them to `skills/tmpura/SKILL.md` in the package (path in `tmpura -h`), or to
+AGENT_GUIDE.md.
 
 ## What it does
 

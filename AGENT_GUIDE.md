@@ -4,6 +4,9 @@ For an AI agent that works with tmpura for a user: find what takes disk space, r
 make a plan, and run it only after the user approved it. `tmpura -h` prints where this guide, the
 JSON formats (JSON.md), the task guide (TASKS.md) and the reports are.
 
+tmpura runs on macOS with Node.js 22+. When `tmpura -v` fails, it is not installed: ask the user
+before you install it with `npm install -g tmpura`.
+
 ## Safety rules
 
 - **Never run `tmpura --headless --run` unless the user asked for exactly that.** It cleans the

@@ -1,0 +1,10 @@
+{
+  "name": "tmpura",
+  "description": "Disk cleanup on macOS with the tmpura CLI: a skill that scans, recommends, plans and cleans only what you approve.",
+  "author": {
+    "name": "Tomas Gluchman"
+  },
+  "homepage": "https://github.com/tomasgluchman/tmpura#readme",
+  "repository": "https://github.com/tomasgluchman/tmpura",
+  "license": "MIT"
+}

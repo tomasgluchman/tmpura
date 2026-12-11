@@ -2,7 +2,8 @@
 
 For agents that develop tmpura. Agents that use tmpura for a user read [AGENT_GUIDE.md](AGENT_GUIDE.md)
 (shipped in the package, path in `tmpura -h`); keep it in step when you change the subcommands, the
-JSON formats or the safety rules.
+JSON formats or the safety rules, and run `npm run skill`: `skills/tmpura/SKILL.md` is the guide with
+frontmatter, and a test fails when they differ.
 
 - **Creating a cleanup task** for a user's machine, or adding a built-in one to `tasks/`: follow
   [TASKS.md](TASKS.md). Built-in tasks must work on any Mac: no user-specific paths or tools
