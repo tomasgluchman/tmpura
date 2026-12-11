@@ -2,6 +2,7 @@
 // overrides), and writing and deleting own tasks (src/tasks.ts): only in the user's task folder, with backups.
 
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -238,4 +239,13 @@ test('every built-in task passes task test with an empty HOME and only the syste
 	c.env.PATH = `${c.bin}:/usr/bin:/bin:/usr/sbin:/sbin`; // task.sh still adds Homebrew's folders
 	const results = await Promise.all(files.map(f => taskTest(c, join(dir, f))));
 	for (const [i, {doc}] of results.entries()) assert.deepEqual(doc.problems, [], files[i]);
+});
+
+test('every built-in task has a risk note (meta riskNote)', () => {
+	const repo = join(import.meta.dirname, '..');
+	const missing = readdirSync(join(repo, 'tasks')).filter(f => f.endsWith('.sh')).filter(f => {
+		const meta = spawnSync('bash', [join(repo, 'tasks', f), 'meta'], {encoding: 'utf8', env: {...process.env, TMPURA_LIB: join(repo, 'lib')}}).stdout;
+		return !/^riskNote\t\S/m.test(meta);
+	});
+	assert.deepEqual(missing, []);
 });

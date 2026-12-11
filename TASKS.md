@@ -76,7 +76,8 @@ run_cmd() { if [ "${1:-}" = all ]; then docker image prune -af; else docker imag
 - **BLOCKED_BY** names the app that uses the files; its open files are then never touched. An app
   that loads files only when it needs them keeps none open: add `BLOCKED_ALL=yes`, and while it runs
   every item counts as in use (the pattern must not match your task file's own name).
-- **RISK_NOTE** says what the user loses, in a few words.
+- **RISK_NOTE** says what the user loses or notices afterwards (a re-download, a slower first start,
+  signing in again, lost history), in a few words. Required for built-in tasks (a test checks it).
 - **A command acts on what exists when it runs**, not on what the scan saw: approving `brew cleanup`
   approves whatever it cleans then. A plan checks an item's id (and a path's inode), so when the scan
   finds separate targets (packages, versions), offer one item or option per target and have `run_cmd`

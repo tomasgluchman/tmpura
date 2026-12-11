@@ -1,6 +1,7 @@
 #!/bin/bash
 TITLE="Claude app cache"
 OS=darwin; RECOMMENDED=yes
+RISK_NOTE="the Claude app starts slower and loads pages again; you stay signed in and conversations are kept"
 BLOCKED_BY="Claude.app"; BLOCKED_NAME=Claude
 # Whole folders: each Chromium cache keeps an index of its files, and Claude rebuilds a missing folder.
 # A symlink (Cache -> Cache.noindex) is skipped: safe_rm refuses it, and its target is listed itself.

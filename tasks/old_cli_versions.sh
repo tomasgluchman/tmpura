@@ -1,6 +1,7 @@
 #!/bin/bash
 TITLE="Old claude and cursor-agent versions (keeps active and newest)"
 SECTION=installs; RECOMMENDED=yes
+RISK_NOTE="you cannot switch back to the removed versions without installing them again"
 scan() {
   local tool dir link p newest
   for tool in claude cursor-agent; do

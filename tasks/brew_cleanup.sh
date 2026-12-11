@@ -2,7 +2,7 @@
 TITLE="Homebrew: old versions and downloads"
 SECTION=installs; RECOMMENDED=yes
 COMMAND="brew cleanup --prune=30"
-RISK_NOTE="options: all downloads (reinstalls download again); unneeded dependencies (also ones you use directly)"
+RISK_NOTE="old versions are gone for good; options, when offered: all downloads (reinstalls download again), an unneeded dependency (gone also if you use it directly)"
 # Formulae installed only as a dependency that nothing needs now.
 unneeded() { brew autoremove --dry-run 2>/dev/null | grep -v "^==>" | grep .; }
 # One option per unneeded formula: a plan then names exactly the formulae the user approved.

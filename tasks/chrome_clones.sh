@@ -1,6 +1,7 @@
 #!/bin/bash
 TITLE="Leftover Chrome copies (code_sign_clone in /var/folders)"
 SECTION=installs; OS=darwin; RECOMMENDED=yes
+RISK_NOTE="nothing you use: Chrome makes a new copy at its next start"
 # Chrome copies itself to code_sign_clone at launch so it can update while running. After a crash
 # or shutdown the copy stays. Deletes copies older than an hour that no process has open.
 scan() {
