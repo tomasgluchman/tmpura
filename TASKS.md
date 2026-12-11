@@ -71,6 +71,12 @@ run_cmd() { if [ "${1:-}" = all ]; then docker image prune -af; else docker imag
 - **Paths go NUL-separated** into `sized` (`find … -print0`, `children`), so any file name works.
 - **BLOCKED_BY** names the app that uses the files; its open files are then never touched.
 - **RISK_NOTE** says what the user loses, in a few words.
+- **A command acts on what exists when it runs**, not on what the scan saw: approving `brew cleanup`
+  approves whatever it cleans then. A plan checks an item's id (and a path's inode), so when the scan
+  finds separate targets (packages, versions), offer one item or option per target and have `run_cmd`
+  act on that target only; `tasks/brew_cleanup.sh` does it for unneeded dependencies.
+- **skip_item "<reason>"** in `run_cmd` or `run_item` ends the item as skipped instead of failed,
+  e.g. when its target changed since the scan.
 
 ## Test
 

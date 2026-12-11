@@ -14,12 +14,14 @@
 #   run_cmd()     runs the command behind item "@" (item_cmd), or "@<name>" with <name> as $1 (option_cmd)
 #   run_item()    handles one item (default: "@…" → run_cmd, otherwise safe_rm)
 #   needs_sudo    run_cmd helper for commands that need root (see below)
+#   skip_item     run_item/run_cmd helper: ends the item as skipped, not failed (see below)
 #
 # Protocol, tab-separated lines:
 #   <task> meta  → <key>\t<value>
 #   <task> scan  → item\t<kB|->\t<yes|no>\t<id>\t<in use by>[\t<label>] · note\t<text>
 #   <task> run   ← item ids separated by NUL on stdin
 #                → start\t<id> · ok\t<id> · err\t<id>\t<text> · skip\t<id>\t<reason>
+#                  (skip: the item is in use, or run_item ended it with skip_item)
 #                  · log\t<text> · sudo\t<command>\t<warning>
 #
 # Safety around the run (done by tmpura, not by the task):
@@ -28,6 +30,8 @@
 #     ("changed since scan"). A path whose content changed (a cache that grew) is the same item.
 #   - Plans: a dry run writes a plan of the items it would clean. `tmpura clean --plan <id>` cleans
 #     only those items, and skips one that is missing, has another inode or is in use now.
+#     A command item has no inode: it acts on what exists when it runs. A command over targets the
+#     scan found (packages, versions) needs one item per target, so the plan names each one.
 
 set -u
 PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.bun/bin"
@@ -141,6 +145,11 @@ needs_sudo() { # <warning> <command>...
   return 1
 }
 
+# For run_item and run_cmd: ends the item as skipped, with the reason, instead of failed (e.g. its
+# target changed since the scan). run_item runs in a subshell, so the exit ends only this item.
+SKIP_RC=200
+skip_item() { echo "$*"; exit $SKIP_RC; }
+
 # Move to the Trash via Finder (can be undone with Put Back).
 to_trash() {
   osascript -e 'on run argv' \
@@ -179,7 +188,9 @@ case "${1:-}" in
       # On failure the last output line goes to err, the rest to log.
       [ $rc -ne 0 ] && log=$(printf '%s\n' "$out" | sed '$d') || log=$out
       [ -n "$log" ] && printf '%s\n' "$log" | awk '{print "log\t" $0}'
-      if [ $rc -eq 0 ]; then printf 'ok\t%s\n' "$id"; else printf 'err\t%s\t%s\n' "$id" "$(printf '%s' "${out:-exit code $rc}" | tail -1)"; fi
+      if [ $rc -eq 0 ]; then printf 'ok\t%s\n' "$id"
+      elif [ $rc -eq $SKIP_RC ]; then printf 'skip\t%s\t%s\n' "$id" "$(printf '%s' "$out" | tail -1)"
+      else printf 'err\t%s\t%s\n' "$id" "$(printf '%s' "${out:-exit code $rc}" | tail -1)"; fi
     done
     ;;
   *) echo "usage: $0 meta|scan|run" >&2; exit 2 ;;

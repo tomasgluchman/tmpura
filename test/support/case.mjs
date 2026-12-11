@@ -147,6 +147,12 @@ class Case {
 		writeFileSync(join(user ? join(this.home, '.config/tmpura/tasks') : join(this.pkg, 'tasks'), `${id}.sh`), lines.join('\n'));
 	}
 
+	/** Stages a built-in task from the repo's tasks/ as a fixture (its commands should be stubs in bin/). */
+	builtIn(id) {
+		const script = readFileSync(join(REPO, 'tasks', `${id}.sh`), 'utf8');
+		writeFileSync(join(this.pkg, 'tasks', `${id}.sh`), `${MARK}\n${script}`);
+	}
+
 	/** A file in the task's inputs, kb kB in size; its content starts with its name. */
 	input(task, name, kb = 4) {
 		const file = join(this.inputs(task), name);

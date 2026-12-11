@@ -111,7 +111,10 @@ the JSON on stdout.
   deleted data, which for a recommended item is recreated when needed.
 - `items[].id`: a path, `@` (the task's `command`) or `@<name>` (an **option**, `option: true`: a
   deeper or forced variant, e.g. every old Homebrew version). `items[].label`, when not empty, is the
-  text to show instead of the id (options always have one).
+  text to show instead of the id (options always have one). A command (`@`, `@<name>`) acts on what
+  exists when it runs, so approving `brew cleanup` approves whatever it cleans then; say so. Where a
+  scan finds separate targets, each is its own option (Homebrew: `@uninstall:<formula>`), and a plan
+  runs only the ones it names.
 - `items[].kb`: size in kB. `null` means unknown (tmpura cannot measure what a command frees): say
   "unknown size", do not guess, and leave it out of totals. `0` is an empty cache folder: nothing to
   gain (see "Showing results").

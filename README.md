@@ -107,8 +107,8 @@ folders and files. Each finding says how to reclaim the space, and `Enter` copie
 | All | `Ctrl+A` | `--run --level all` | everything, including items to review first and options |
 
 **Options** are deeper or forced variants of a task, shown as `└ [ ] also …` rows under it: for
-example Homebrew "all downloads and every old version" (`--prune=all`), Homebrew "uninstall unneeded
-dependencies" (`brew autoremove`), or the Go module cache. You want them only sometimes, so the
+example Homebrew "all downloads and every old version" (`--prune=all`), Homebrew "uninstall <formula>, a
+dependency nothing needs now" (one option per formula `brew autoremove` would remove), or the Go module cache. You want them only sometimes, so the
 recommended level never selects them; `All` does. Check the selection before you run
 `--headless --run --level all`.
 
