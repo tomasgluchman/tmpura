@@ -6,7 +6,7 @@ progress and errors go to stderr. Every document has `schema` (the format versio
 
 Exit codes: `0` ok, `1` a scan or an item failed (or the report or log asked for is missing, or
 `task test` found problems),
-`2` wrong usage, `3` the plan is refused (unknown, invalid or expired), `130` the run was cut short
+`2` wrong usage, `3` the plan is refused (unknown, invalid, expired or its tasks changed), `130` the run was cut short
 by a second Ctrl+C or SIGTERM (the report is still written).
 
 Sizes are in kB (`kb`, `…Kb`); `null` means unknown. Times are ISO 8601 in UTC.
