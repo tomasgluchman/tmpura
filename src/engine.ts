@@ -2,6 +2,7 @@
 // in lib/task.sh and lib/analyze-darwin.sh. State is mutable; onChange is called after every change.
 
 import {type ChildProcessWithoutNullStreams, spawn, spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statfsSync, writeFileSync} from 'node:fs';
 import {arch, cpus, homedir, hostname, release, totalmem, userInfo} from 'node:os';
 import {join} from 'node:path';
@@ -86,6 +87,7 @@ export const SCAN_TIMEOUT = 120;
 const SCAN_CONCURRENCY = 4;
 export const LOG_DIR = process.platform === 'darwin' ? join(homedir(), 'Library/Logs/tmpura') : join(CONFIG, 'logs');
 export const REPORT_DIR = join(LOG_DIR, 'reports');
+export const taskHash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 /** Where things live, for --help (users and agents writing their own tasks look here). */
 export const PATHS = {userTasks: settings.tasksDir, guide: join(ROOT, 'TASKS.md'), agentGuide: join(ROOT, 'AGENT_GUIDE.md'), json: join(ROOT, 'JSON.md'), lib: LIB, builtInTasks: join(ROOT, 'tasks'), logs: LOG_DIR};
 export const SCHEMA = 1; // version of the JSON formats (JSON.md)
@@ -724,7 +726,12 @@ export class Engine {
 				const t = this.taskOf(i);
 				return {task: t.id, id: i.id, name: itemName(t, i), expectedKb: i.kb, recommended: i.recommended, riskNote: t.riskNote, inode: i.inode, mtime: i.mtime === null ? null : new Date(i.mtime).toISOString()};
 			});
-			const data = {schema: SCHEMA, kind: 'plan', id, created: finished.toISOString(), expires: expires.toISOString(), user: user.username, host: hostname(), tmpura: VERSION, report: file('txt'), items: planItems};
+			// The code that will run the items: clean --plan refuses the plan when it changed.
+			const tasks = Object.fromEntries([...new Set(planItems.map(i => i.task))].map(id => {
+				const t = this.tasks.find(x => x.id === id)!;
+				return [id, {file: t.file, sha256: taskHash(t.file)}];
+			}));
+			const data = {schema: SCHEMA, kind: 'plan', id, created: finished.toISOString(), expires: expires.toISOString(), user: user.username, host: hostname(), tmpura: VERSION, report: file('txt'), tasks, items: planItems};
 			writeFileSync(planFile, `${JSON.stringify(data, null, 2)}\n`);
 			this.planFile = planFile;
 			this.planId = id;

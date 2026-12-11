@@ -8,7 +8,7 @@ import {hostname} from 'node:os';
 import {join} from 'node:path';
 import {blockLines, Engine, findingsJson, humanKb, isOption, type Item, type Level, LOG_DIR, PATHS, REPORT_DIR, SCHEMA, SECTIONS, systemInfo, type Task, VERSION} from './engine.ts';
 import {stopOnSignal} from './headless.ts';
-import {ID, loadPlan, readSelection, select, type Wanted} from './plan.ts';
+import {ID, loadPlan, type Plan, planChanged, readSelection, select, type Wanted} from './plan.ts';
 import {listTasks, testTask} from './tasks.ts';
 import {cachedUpdate} from './update.ts';
 
@@ -122,9 +122,11 @@ async function clean(o: Options) {
 	if (!o.plan === !o.select) throw new UsageError('clean needs either --plan <id> or --select <file|-> --dry-run');
 	if (o.select && !o.dryRun)
 		throw new UsageError('a real run needs a plan: make one with --select <file|-> --dry-run, review it, then run clean --plan <id>');
+	let plan: Plan | null = null;
 	let wanted: Wanted[];
 	try {
-		wanted = o.plan ? loadPlan(o.plan).items : readSelection(o.select!);
+		plan = o.plan ? loadPlan(o.plan) : null;
+		wanted = plan ? plan.items : readSelection(o.select!);
 	} catch (e) {
 		return fail((e as Error).message, o.plan ? 3 : 2);
 	}
@@ -132,6 +134,8 @@ async function clean(o: Options) {
 	const engine = new Engine(() => {}, {dryRun: o.dryRun, onLog: out});
 	const cutShort = stopOnSignal(engine);
 	await engine.load();
+	const changed = plan && planChanged(plan, engine.tasks);
+	if (changed) return fail(changed, 3);
 	engine.tasks = engine.tasks.filter(t => wanted.some(w => w.task === t.id)); // scan only what is needed
 	await engine.scan();
 	engine.update = cachedUpdate();

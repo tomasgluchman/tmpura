@@ -57,7 +57,8 @@ JSON formats (JSON.md), the task guide (TASKS.md) and the reports are.
 6. **Run the plan.** `tmpura clean --plan <id> --json`. It scans the plan's tasks again and cleans
    only the plan's items. An item that is gone, was replaced by another file or folder, or is in use
    now is skipped with the reason. A plan is valid for 24 hours; exit code `3` means it was refused
-   (unknown, invalid or expired): make a new dry run.
+   (unknown, invalid, expired, or tmpura or one of its tasks changed since the dry run, e.g. after
+   `task write`): make a new dry run and show it to the user again.
 7. **Read the report.** The run prints its JSON report; later, read it with
    `tmpura report <id> --json` (not `--last`: another run, e.g. a cron job, may have come after).
    Tell the user what was cleaned and freed, what failed or was skipped and why, the `sudo`

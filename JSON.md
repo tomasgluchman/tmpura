@@ -96,6 +96,8 @@ with the same id. It holds the items the dry run would clean.
   "created": "2026-12-09T14:11:01.000Z", "expires": "2026-12-10T14:11:01.000Z",
   "user": "me", "host": "mac.local", "tmpura": "0.3.0",
   "report": "/…/reports/tmpura-20261209-151101.txt",
+  "tasks": {"downloads_old": {"file": "/…/tasks/downloads_old.sh", "sha256": "…"}},
+                                        // the code of each task in the plan (since 0.5.0)
   "items": [{
     "task": "downloads_old", "id": "/Users/me/Downloads/old.dmg", "name": "/Users/me/Downloads/old.dmg",
     "expectedKb": 812000, "recommended": false, "riskNote": "…",
@@ -107,7 +109,10 @@ with the same id. It holds the items the dry run would clean.
 
 `tmpura clean --plan <id>` scans the plan's tasks again and cleans only the plan's items. It skips
 an item that is no longer found, has another inode (replaced) or is in use, with the reason in the
-report. A cache that grew is the same item. A plan older than 24 hours is refused (exit `3`).
+report. A cache that grew is the same item. A plan older than 24 hours is refused (exit `3`), and so
+is a plan made by another tmpura version, or one whose task file is now another file or has other
+content (an edited task, or an own task that replaces a built-in one): the same id could now run
+other code.
 
 ## Report: `tmpura-<id>.json`
 

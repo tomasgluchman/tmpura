@@ -136,3 +136,50 @@ test('a selection of only unknown items of a healthy task is not a failure (exit
 	assert.deepEqual(outcomes(json(r).items), {[ghost]: ['skipped', 'not found by the scan']});
 	assert.deepEqual(planItems(c, json(r).id), []);
 });
+
+test('a plan is refused (exit 3) when its task changed or an own task replaced it since the dry run', async t => {
+	const c = makeCase(t);
+	c.task('p');
+	const item = c.input('p', 'item');
+	const before = c.snapshot([item]);
+	const dryRun = async () => {
+		const r = await c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify([{task: 'p', id: item}])});
+		assert.equal(r.code, 0, r.stderr);
+		return json(r).id;
+	};
+
+	const edited = await dryRun();
+	c.task('p', {title: 'Fixture p, edited'});
+	const r1 = await c.tmpura(['clean', '--plan', edited, '--json']);
+	assert.equal(r1.code, 3, r1.stderr);
+	assert.match(r1.stderr, /task p changed since plan .*Make a new plan with a dry run/);
+
+	const replaced = await dryRun();
+	c.task('p', {user: true}); // an own task with the same id replaces the built-in one
+	const r2 = await c.tmpura(['clean', '--plan', replaced, '--json']);
+	assert.equal(r2.code, 3, r2.stderr);
+	assert.match(r2.stderr, /task p changed since plan .*\.config\/tmpura\/tasks\/p\.sh/);
+
+	assert.deepEqual(c.calls('p'), []);
+	assert.deepEqual(c.contents([item]), before);
+	const fresh = await c.tmpura(['clean', '--plan', await dryRun(), '--json']);
+	assert.equal(fresh.code, 0, fresh.stderr);
+	assert.deepEqual(c.calls('p'), [item]);
+});
+
+test('a plan without task hashes or from another tmpura version is refused (exit 3)', async t => {
+	const c = makeCase(t);
+	c.task('p');
+	const item = c.input('p', 'item');
+	const r = await c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify([{task: 'p', id: item}])});
+	const id = json(r).id;
+	const file = join(c.reports, `tmpura-${id}.plan.json`);
+	const plan = JSON.parse(readFileSync(file, 'utf8'));
+	for (const [old, message] of [[{...plan, tasks: undefined}, /does not record the code of task p/], [{...plan, tmpura: '0.0.1'}, /was made by tmpura 0\.0\.1/]]) {
+		writeFileSync(file, JSON.stringify(old));
+		const run = await c.tmpura(['clean', '--plan', id]);
+		assert.equal(run.code, 3, run.stderr);
+		assert.match(run.stderr, message);
+	}
+	assert.deepEqual(c.calls('p'), []);
+});

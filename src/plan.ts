@@ -3,7 +3,7 @@
 
 import {existsSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {type Engine, type Item, PLAN_HOURS, REPORT_DIR, type Task} from './engine.ts';
+import {type Engine, type Item, PLAN_HOURS, REPORT_DIR, type Task, taskHash, VERSION} from './engine.ts';
 
 export interface Wanted {
 	task: string;
@@ -16,6 +16,8 @@ export interface Wanted {
 export interface Plan {
 	id: string;
 	created: string;
+	tmpura?: string;
+	tasks?: Record<string, {file: string; sha256: string}>; // since 0.5.0
 	items: Wanted[];
 }
 
@@ -39,6 +41,23 @@ export function loadPlan(id: string): Plan {
 	if (!(age < PLAN_HOURS * 3600 * 1000))
 		throw new Error(`plan ${id} has expired: it was made ${plan.created}, and a plan is valid for ${PLAN_HOURS} hours. Make a new one with a dry run.`);
 	return plan;
+}
+
+/**
+ * Why a plan no longer says what would run: tmpura or the code of one of its tasks changed since the dry
+ * run (an edited task, an own task replacing a built-in one). '' when nothing changed.
+ */
+export function planChanged(plan: Plan, tasks: Task[]): string {
+	const again = 'Make a new plan with a dry run.';
+	if (plan.tmpura !== VERSION) return `plan ${plan.id} was made by tmpura ${plan.tmpura ?? '(unknown version)'}, this is ${VERSION}. ${again}`;
+	for (const id of new Set(plan.items.map(w => w.task))) {
+		const was = plan.tasks?.[id];
+		const now = tasks.find(t => t.id === id);
+		if (!was) return `plan ${plan.id} does not record the code of task ${id}. ${again}`;
+		if (now && (now.file !== was.file || taskHash(now.file) !== was.sha256)) return `task ${id} changed since plan ${plan.id} (now ${now.file}). ${again}`;
+		// A task that is gone: select() skips its items with "no such task".
+	}
+	return '';
 }
 
 /** Reads a selection, a JSON array of {task, id}, from a file or stdin ("-"). */

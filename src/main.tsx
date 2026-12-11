@@ -45,7 +45,7 @@ const usage = (code: number) => {
 		'       tmpura log [--date YYYY-MM-DD] [--json] print the daily log (default: today, UTC)',
 		'       tmpura tasks [--json]                   built-in and your own tasks, with overrides',
 		'       tmpura task test <file> [--json]        check a task file: syntax, meta, scan (never run)',
-		'       exit codes: 0 ok, 1 something failed, 2 wrong usage, 3 plan refused (unknown, invalid or expired), 130 cut short',
+		'       exit codes: 0 ok, 1 something failed, 2 wrong usage, 3 plan refused (unknown, invalid, expired or its tasks changed), 130 cut short',
 		'',
 		`config file    ${CONFIG_FILE} (${configError ? 'invalid: the defaults are used' : existsSync(CONFIG_FILE) ? 'in effect' : 'none: the defaults'})`,
 		`               updateCheck ${settings.updateCheck}, tasksDir ${settings.tasksDir}`,
