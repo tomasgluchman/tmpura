@@ -249,3 +249,21 @@ test('every built-in task has a risk note (meta riskNote)', () => {
 	});
 	assert.deepEqual(missing, []);
 });
+
+test('write_task tests a draft first: a failing task is not activated and the active version stays', async t => {
+	const c = makeCase(t);
+	const own = join(c.home, '.config/tmpura/tasks');
+	const good = script('Good');
+	const bad = script('Bad', "echo 'broken' >&2; return 1");
+	const [created, failedUpdate, failedNew] = await ops(c, [['write', 'mine', good], ['write', 'mine', bad], ['write', 'other', bad]]);
+	assert.equal(created.ok.activated, true);
+	assert.equal(failedUpdate.ok.activated, false);
+	assert.equal(failedUpdate.ok.created, false);
+	assert.equal(failedUpdate.ok.backup, null);
+	assert.deepEqual(failedUpdate.ok.test.problems, ['scan failed: broken']);
+	assert.match(failedUpdate.ok.diff, /^\+TITLE='Bad'$/m, 'the diff against the active version');
+	assert.equal(readFileSync(join(own, 'mine.sh'), 'utf8'), good, 'the active version stays');
+	assert.equal(failedNew.ok.activated, false);
+	assert.deepEqual(readdirSync(own), ['mine.sh'], 'a failing new task is not created');
+	assert.deepEqual(readdirSync(join(c.dir, 'tmp')).filter(f => f.startsWith('tmpura-task-')), [], 'no draft is left');
+});

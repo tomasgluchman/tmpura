@@ -4,7 +4,8 @@
 // version in the config folder (task-backups/).
 
 import {spawnSync} from 'node:child_process';
-import {existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
+import {existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {CONFIG} from './config.ts';
 import {lineError, META_TIMEOUT, metaProblems, PATHS, runScript, SCAN_TIMEOUT, scanLine, scriptError} from './engine.ts';
@@ -71,10 +72,13 @@ export interface TaskTest {
 	} | null;
 }
 
-/** Tests a task file: bash -n, then `meta` and `scan` with the same environment tmpura gives them. Never runs `run`. */
-export async function testTask(path: string): Promise<TaskTest> {
+/**
+ * Tests a task file: bash -n, then `meta` and `scan` with the same environment tmpura gives them. Never runs
+ * `run`. as: the path the file will have (a draft tested before it is put in place), for its id and override.
+ */
+export async function testTask(path: string, as = path): Promise<TaskTest> {
 	const file = resolve(path);
-	const id = file.split('/').at(-1)!.replace(/\.sh$/, '');
+	const id = as.split('/').at(-1)!.replace(/\.sh$/, '');
 	const builtIn = join(PATHS.builtInTasks, `${id}.sh`);
 	const t: TaskTest = {file, id, ok: false, problems: [], warnings: [], overrides: null, syntax: {ok: false, error: null}, meta: null, scan: null};
 	if (!existsSync(file) || !lstatSync(file).isFile()) {
@@ -82,7 +86,7 @@ export async function testTask(path: string): Promise<TaskTest> {
 		return t;
 	}
 	if (!file.endsWith('.sh')) t.problems.push('the file name must end in .sh, or tmpura does not load it');
-	if (resolve(PATHS.userTasks, `${id}.sh`) === file && existsSync(builtIn)) {
+	if (resolve(PATHS.userTasks, `${id}.sh`) === resolve(as) && existsSync(builtIn)) {
 		t.overrides = builtIn;
 		t.warnings.push(`replaces the built-in task ${id} (${builtIn})`);
 	}
@@ -154,26 +158,39 @@ const diff = (before: string, after: string) =>
 	spawnSync('diff', ['-u', '--label', 'before', '--label', 'after', before, after], {encoding: 'utf8'}).stdout;
 
 /**
- * Writes an own task into the user's task folder (only there), keeping the previous version as a backup, then
- * tests it. Returns the full script, the diff against the previous version and the test, for the user to see:
- * the task's scan runs as bash on every start of tmpura.
+ * Tests an own task in a temporary folder, and only when the test passes puts it into the user's task folder
+ * (only there), keeping the previous version as a backup. A task that fails its test is not activated: the
+ * previous version (or none) stays. Returns the full script, the diff against the active version and the test,
+ * for the user to see: the task's scan runs as bash on every start of tmpura, and the test already ran it.
  */
 export async function writeTask(name: string, content: string) {
 	const {id, file} = ownFile(name);
-	mkdirSync(PATHS.userTasks, {recursive: true});
-	const previous = existsSync(file) ? backup(id, file) : null;
-	writeFileSync(file, content, {mode: 0o644});
-	const builtIn = join(PATHS.builtInTasks, `${id}.sh`);
-	return {
-		id,
-		file,
-		created: !previous,
-		backup: previous,
-		overrides: existsSync(builtIn) ? builtIn : null,
-		script: content,
-		diff: previous ? diff(previous, file) : null,
-		test: await testTask(file),
-	};
+	const dir = mkdtempSync(join(tmpdir(), 'tmpura-task-'));
+	try {
+		const draft = join(dir, `${id}.sh`);
+		writeFileSync(draft, content, {mode: 0o644});
+		const test = await testTask(draft, file);
+		const builtIn = join(PATHS.builtInTasks, `${id}.sh`);
+		const active = existsSync(file);
+		const result = {
+			id,
+			file,
+			activated: test.ok,
+			created: test.ok && !active,
+			backup: null as string | null,
+			overrides: existsSync(builtIn) ? builtIn : null,
+			script: content,
+			diff: active ? diff(file, draft) : null,
+			test,
+		};
+		if (!test.ok) return result;
+		mkdirSync(PATHS.userTasks, {recursive: true});
+		result.backup = active ? backup(id, file) : null;
+		writeFileSync(file, content, {mode: 0o644});
+		return result;
+	} finally {
+		rmSync(dir, {recursive: true, force: true});
+	}
 }
 
 /** Removes an own task (only from the user's task folder) by moving it to the backups. */

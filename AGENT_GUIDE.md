@@ -17,7 +17,9 @@ JSON formats (JSON.md), the task guide (TASKS.md) and the reports are.
   warning. Never run them yourself.
 - **Commands in analysis findings** (`kill <pid>`, `brew upgrade`, deleting a VM) are the user's
   call. Show them; do not run them.
-- `scan`, `analyze`, `reports`, `report`, `log`, `tasks` and `task test` change nothing. A dry run
+- `scan`, `analyze`, `reports`, `report`, `log`, `tasks` and `task test` change nothing, as long as
+  the tasks do what they say: they run each task's `meta` and `scan`, which are bash with the user's
+  rights. `task test <file>` runs that file's code: read it before you test it. A dry run
   (`clean --select … --dry-run`) deletes nothing; it writes a report and a plan.
 
 ## Workflow
@@ -192,8 +194,9 @@ first: `tmpura reports --json`):
 When the user wants tmpura to clean something it does not know yet, write a task for them. Follow
 "For agents: creating a task for a user" in TASKS.md. In short: `tmpura tasks --json` shows the
 existing tasks; write `<what>.sh` into the user's task folder from `tmpura -h`; check it with
-`tmpura task test <file> --json` (never calls `run`); show the user the whole script, because its
-`scan` runs as bash on every start; never run the task's `run` yourself.
+`tmpura task test <file> --json` (never calls `run`, but runs `meta` and `scan`: read the file
+first); show the user the whole script, because its `scan` runs as bash on every start; never run the
+task's `run` yourself.
 
 ## Files and formats
 

@@ -116,6 +116,7 @@ task replaces a built-in one.
    is recommended, and to try it with `tmpura --dry-run`.
 
 Without a shell (the planned MCP server), the same steps use the tools `list_tasks`, `read_task`,
-`test_task`, `write_task` and `delete_task`. `write_task` writes only into the task folder, keeps
-the previous version in `task-backups/` in the config folder, tests the task and returns the script,
-the diff and the test result; `delete_task` removes only own tasks, into the same backups.
+`test_task`, `write_task` and `delete_task`. `write_task` tests the task in a temporary folder first
+and puts it into the task folder (only there) only when the test passes, keeping the previous
+version in `task-backups/` in the config folder; a task that fails is not activated. It returns the
+script, the diff against the active version, the test result and `activated`; `delete_task` removes only own tasks, into the same backups.
