@@ -68,8 +68,8 @@ JSON formats (JSON.md), the task guide (TASKS.md) and the reports are.
    Time Machine snapshots** (a new dry run with that item) as one choice, saying it frees space
    only if the snapshots hold the deleted files (items moved to the Trash need the Trash emptied).
 
-Exit codes: `0` ok; `1` a scan or an item failed, or a selected task does not exist (read the
-report: the run itself completed); `2` wrong usage or an invalid selection; `3` plan refused; `130`
+Exit codes: `0` ok; `1` a scan or an item failed, or a task of the plan is gone (read the report:
+the run itself completed); `2` wrong usage, or a selection that is invalid or names an unknown task; `3` plan refused; `130`
 cut short. The text on stderr is progress for humans (an unknown size shows there as `0 kB`); use
 the JSON on stdout.
 
