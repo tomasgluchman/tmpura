@@ -203,3 +203,14 @@ test('a plan without task hashes or from another tmpura version is refused (exit
 	}
 	assert.deepEqual(c.calls('p'), []);
 });
+
+test('a large selection on stdin is read whole', async t => {
+	const c = makeCase(t);
+	c.task('p');
+	const item = c.input('p', 'item');
+	// Over 64 kB, more than a pipe holds at once.
+	const selection = [{task: 'p', id: item}, ...Array.from({length: 2000}, (_, i) => ({task: 'p', id: join(c.inputs('p'), `ghost-${i}`)}))];
+	const r = await c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify(selection)});
+	assert.equal(r.code, 0, r.stderr);
+	assert.deepEqual(planItems(c, json(r).id), [['p', item]]);
+});

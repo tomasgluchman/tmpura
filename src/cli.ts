@@ -126,7 +126,7 @@ async function clean(o: Options) {
 	let wanted: Wanted[];
 	try {
 		plan = o.plan ? loadPlan(o.plan) : null;
-		wanted = plan ? plan.items : readSelection(o.select!);
+		wanted = plan ? plan.items : await readSelection(o.select!);
 	} catch (e) {
 		return fail((e as Error).message, o.plan ? 3 : 2);
 	}

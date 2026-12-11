@@ -60,9 +60,16 @@ export function planChanged(plan: Plan, tasks: Task[]): string {
 	return '';
 }
 
+/** All of stdin. readFileSync(0) fails with EAGAIN on a pipe whose writer has not written everything yet. */
+async function readStdin() {
+	const chunks: Buffer[] = [];
+	for await (const chunk of process.stdin) chunks.push(chunk);
+	return Buffer.concat(chunks).toString('utf8');
+}
+
 /** Reads a selection, a JSON array of {task, id}, from a file or stdin ("-"). */
-export function readSelection(file: string): Wanted[] {
-	const list = JSON.parse(readFileSync(file === '-' ? 0 : file, 'utf8'));
+export async function readSelection(file: string): Promise<Wanted[]> {
+	const list = JSON.parse(file === '-' ? await readStdin() : readFileSync(file, 'utf8'));
 	if (!Array.isArray(list) || !list.every(w => typeof w?.task === 'string' && typeof w?.id === 'string'))
 		throw new Error('the selection must be a JSON array of {"task": "<task id>", "id": "<item id>"}');
 	return list.map(w => ({task: w.task, id: w.id}));
