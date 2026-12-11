@@ -6,9 +6,10 @@ JSON formats (JSON.md), the task guide (TASKS.md) and the reports are.
 
 ## Safety rules
 
-- **Never run `tmpura` without a subcommand, and never `tmpura --headless`, unless the user asked
-  for exactly that.** Without a terminal (your shell is not one), plain `tmpura` runs headless and
-  cleans the recommended items for real. Use the subcommands below.
+- **Never run `tmpura --headless --run` unless the user asked for exactly that.** It cleans the
+  recommended items (with `--level all`, every item) without a plan. Plain `tmpura` and
+  `tmpura --headless` only scan when your shell is not a terminal, but they are not the way to work
+  either: use the subcommands below.
 - **A real cleanup only runs a plan the user approved**: `tmpura clean --plan <id>`, after the user
   has seen that plan's items and said yes in this conversation, or chose "Clean now" for exactly
   the items you showed them (step 3). No plan, no approval, no run.
@@ -160,7 +161,7 @@ the JSON on stdout.
 first: `tmpura reports --json`):
 
 - `id` (the same as its plan's), `started`, `finished`, `startedBy` (`via`: `dashboard`,
-  `headless`, `cli`), `dryRun`, `scanOnly` (a headless run that selected nothing).
+  `headless`, `cli`), `dryRun`, `scanOnly` (a headless run that cleaned nothing: no `--run`, or nothing selected).
 - `plan.executed`: the plan this run ran; `plan.created`: `{id, file}` of the plan a dry run wrote.
 - `summary`: `items` (a number), `expectedKb`, `cleaned` and `recommended` (each `{items,
   expectedKb}`; in a dry run `cleaned` means "would be cleaned"), `failed`, `skipped`, `interrupted`

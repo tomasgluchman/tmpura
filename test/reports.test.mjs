@@ -50,19 +50,67 @@ test('headless with nothing selected writes a scan-only report and runs nothing'
 	assert.deepEqual(c.calls('s'), []);
 });
 
-test('without flags and a terminal, tmpura cleans only the recommended items', async t => {
+test('without --run, tmpura without a terminal and tmpura --headless clean nothing and write a scan-only report', async t => {
+	const c = makeCase(t);
+	c.task('rec');
+	c.task('opt', {recommended: false});
+	const files = [c.input('rec', 'rec'), c.input('opt', 'opt')];
+	const before = c.snapshot(files);
+	for (const args of [[], ['--headless'], ['--headless', '--level', 'all']]) {
+		const r = await c.tmpura(args); // stdin and stdout are pipes: headless
+		assert.equal(r.code, 0, r.stderr);
+		const report = reportPair(reportPath(r.stdout));
+		assert.equal(report.scanOnly, true, `${args}`);
+		assert.match(r.stderr, /nothing cleaned\. To clean: tmpura --headless --run/);
+	}
+	assert.deepEqual(c.calls('rec'), []);
+	assert.deepEqual(c.calls('opt'), []);
+	assert.deepEqual(c.contents(files), before);
+});
+
+test('with only stdin or only stdout redirected, plain tmpura cleans nothing', async t => {
+	const c = makeCase(t);
+	c.task('rec');
+	const rec = c.input('rec', 'rec');
+	const before = c.snapshot([rec]);
+	for (const redirect of ['stdin', 'stdout']) {
+		const r = await c.terminal([], redirect);
+		const output = r.stdout.replaceAll('\r', '');
+		assert.equal(r.code, 0, output);
+		assert.equal(reportPair(reportPath(output)).scanOnly, true, redirect);
+	}
+	assert.deepEqual(c.calls('rec'), []);
+	assert.deepEqual(c.contents([rec]), before);
+});
+
+test('--headless --run cleans the recommended items, --run --level all every item', async t => {
 	const c = makeCase(t);
 	c.task('rec');
 	c.task('opt', {recommended: false});
 	const rec = c.input('rec', 'rec');
 	const opt = c.input('opt', 'opt');
 	const before = c.snapshot([opt]);
-	const r = await c.tmpura([]); // stdout is a pipe: headless, default level
+	const r = await c.tmpura(['--headless', '--run']);
 	assert.equal(r.code, 0, r.stdout);
 	const report = reportPair(reportPath(r.stdout));
 	assert.deepEqual(report.startedBy, {via: 'headless', terminal: false, level: 'recommended'});
 	assert.deepEqual(outcomes(report.items), {[rec]: ['ok', null]});
-	assert.deepEqual(c.calls('rec'), [rec]);
 	assert.deepEqual(c.calls('opt'), []);
 	assert.deepEqual(c.contents([opt]), before);
+
+	const all = await c.tmpura(['--headless', '--run', '--level', 'all']);
+	assert.equal(all.code, 0, all.stdout);
+	assert.deepEqual(outcomes(reportPair(reportPath(all.stdout)).items), {[opt]: ['ok', null]});
+	assert.deepEqual(c.movedFiles('opt'), ['opt']);
+});
+
+test('--run without --headless, with --dry-run or with a subcommand is a usage error', async t => {
+	const c = makeCase(t);
+	c.task('rec');
+	c.input('rec', 'rec');
+	for (const args of [['--run'], ['--headless', '--run', '--dry-run'], ['scan', '--run']]) {
+		const r = await c.tmpura(args);
+		assert.equal(r.code, 2, `${args}: ${r.stderr}`);
+	}
+	assert.deepEqual(c.modes('rec'), []);
 });

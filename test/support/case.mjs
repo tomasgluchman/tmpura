@@ -211,6 +211,17 @@ class Case {
 	}
 
 	/**
+	 * Runs the staged tmpura in a pseudo-terminal (script(1)) with one side redirected: 'stdin' from
+	 * /dev/null, or 'stdout' into a pipe. Its output comes through the terminal, with \r\n line ends.
+	 */
+	terminal(args, redirect) {
+		const cmd = [process.execPath, '--import', TSX, '--import', GUARD, join(this.pkg, 'src/main.tsx'), ...args].map(q).join(' ');
+		const shell = redirect === 'stdin' ? `${cmd} </dev/null` : `set -o pipefail; ${cmd} | cat`;
+		// script(1) needs a stdin it can query: /dev/null, not Node's socket.
+		return this.watch(spawn('bash', ['-c', `script -q /dev/null bash -c ${q(shell)} </dev/null`], {cwd: this.pkg, env: this.env})).done;
+	}
+
+	/**
 	 * Drives an Engine in a child (engine-child.mjs): event('scanned') gives the scanned items; after the test
 	 * changed files, send({select: [ids]}) runs them and event('done') gives the result and the report.
 	 */

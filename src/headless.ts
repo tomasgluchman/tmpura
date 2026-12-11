@@ -1,4 +1,5 @@
-// Run without UI (cron/launchd): runs the items of the chosen level and prints progress to stdout.
+// Run without UI (cron/launchd): scans and prints progress to stdout; with --run (or --dry-run) it also
+// runs the items of the chosen level.
 
 import {blockLines, Engine, humanKb, killScripts, type Level, VERSION} from './engine.ts';
 import {cachedUpdate} from './update.ts';
@@ -29,7 +30,7 @@ export function stopOnSignal(engine: Engine) {
 	return () => signals > 1;
 }
 
-export async function headless(level: Level, dryRun: boolean) {
+export async function headless(level: Level, dryRun: boolean, run: boolean) {
 	const engine = new Engine(() => {}, {dryRun, onLog: line => console.log(line)});
 	const cutShort = stopOnSignal(engine);
 	await engine.load();
@@ -45,12 +46,17 @@ export async function headless(level: Level, dryRun: boolean) {
 		for (const n of t.notes) engine.note(`· ${t.title}: ${n}`);
 	}
 
-	engine.select(level);
-	const selected = engine.selected();
-	engine.note(`selected ${selected.length} item(s) (${level}), ~${humanKb(selected.reduce((s, i) => s + (i.kb ?? 0), 0))}`);
 	const origin = {via: 'headless', terminal: Boolean(process.stdin.isTTY), level} as const;
-	if (selected.length) await engine.run(origin);
-	else engine.reportScan(origin);
+	if (run || dryRun) {
+		engine.select(level);
+		const selected = engine.selected();
+		engine.note(`selected ${selected.length} item(s) (${level}), ~${humanKb(selected.reduce((s, i) => s + (i.kb ?? 0), 0))}`);
+		if (selected.length) await engine.run(origin);
+		else engine.reportScan(origin);
+	} else {
+		engine.reportScan(origin);
+		if (level !== 'none') console.error(`tmpura: scanned only, nothing cleaned. To clean: tmpura --headless --run${level === 'recommended' ? '' : ` --level ${level}`}`);
+	}
 
 	const open = engine.tasks.filter(t => t.items.some(i => i.status === 'pending' && !i.inUse));
 	if (open.length) engine.note(`left for review: ${open.map(t => t.id).join(', ')}`);

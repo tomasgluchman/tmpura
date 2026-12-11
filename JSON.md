@@ -112,8 +112,8 @@ report. A cache that grew is the same item. A plan older than 24 hours is refuse
 ## Report: `tmpura-<id>.json`
 
 Every run (real and dry) writes `tmpura-<id>.txt` and `tmpura-<id>.json` with the same data. The
-id is the start time; runs started in the same second get `-2`, `-3`, … When a headless run selects
-nothing (`--level none`, or nothing to clean), it writes a scan-only report instead: `scanOnly` is
+id is the start time; runs started in the same second get `-2`, `-3`, … When a headless run cleans
+nothing (no `--run`, `--level none`, or nothing to clean), it writes a scan-only report instead: `scanOnly` is
 true, `items` are what the scan found (status `found`), `findings` holds the analysis, and there is
 no plan and no log.
 

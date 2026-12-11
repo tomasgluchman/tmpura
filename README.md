@@ -24,7 +24,8 @@ To run from source see [Development](#development)
 ```sh
 tmpura                       # dashboard
 tmpura --dry-run             # dashboard, deletes nothing
-tmpura --headless            # no UI: cleans the recommended items, prints a report
+tmpura --headless            # no UI: scans, prints a report, cleans nothing
+tmpura --headless --run      # no UI: cleans the recommended items, prints a report
 tmpura --headless --level all --dry-run
 tmpura -h                    # usage and paths (your tasks, logs, reports)
 tmpura -v                    # version
@@ -32,13 +33,18 @@ tmpura update                # is there a newer version? prints how to update
 tmpura upgrade               # installs it (npm install -g)
 ```
 
-Without a terminal (cron, launchd, a pipe) tmpura always runs headless. Exit code: 0 = done,
+Without a terminal (cron, launchd, a pipe, an agent's shell) tmpura always runs headless, and it
+cleans only with `--headless --run`; otherwise it scans and writes a report. `--run` does not combine
+with `--dry-run`. Exit code: 0 = done,
 1 = an item or a scan failed or was interrupted, 130 = cut short by a second Ctrl+C. The first Ctrl+C
 (or SIGTERM) finishes the current item and writes the report; a second one ends the current item at
 once (marked *interrupted*: it may be partly cleaned, and running it again is safe) and still writes
 the report; a third one quits at once. A task that exceeds its time limit is ended the same way.
-When nothing is selected (`--level none`), headless mode writes a scan-only report: what was found,
-scan errors and the analysis.
+Without `--run`, or when nothing is selected (`--level none`), headless mode writes a scan-only
+report: what was found, scan errors and the analysis.
+
+**Upgrading from 0.4 or earlier:** `tmpura --headless` and plain `tmpura` in cron or launchd no longer
+clean. Add `--headless --run` to those entries (see [Scheduling](#scheduling)).
 
 **Scripts and agents.** Subcommands give the same data as JSON (`--json`, formats in
 [JSON.md](JSON.md)), and a cleanup that can be reviewed before it runs:
@@ -97,14 +103,14 @@ folders and files. Each finding says how to reclaim the space, and `Enter` copie
 | Level | Dashboard | Headless | Selects |
 |---|---|---|---|
 | None | `Ctrl+N` | `--level none` | nothing; headless only scans and analyzes |
-| Recommended | `Ctrl+R` | `--level recommended` (default) | harmless items: caches, temp files, old versions. Selected after every scan. |
-| All | `Ctrl+A` | `--level all` | everything, including items to review first and options |
+| Recommended | `Ctrl+R` | `--run --level recommended` (default) | harmless items: caches, temp files, old versions. Selected after every scan. |
+| All | `Ctrl+A` | `--run --level all` | everything, including items to review first and options |
 
 **Options** are deeper or forced variants of a task, shown as `└ [ ] also …` rows under it: for
 example Homebrew "all downloads and every old version" (`--prune=all`), Homebrew "uninstall unneeded
 dependencies" (`brew autoremove`), or the Go module cache. You want them only sometimes, so the
 recommended level never selects them; `All` does. Check the selection before you run
-`--level all` headless.
+`--headless --run --level all`.
 
 ## Keys
 
@@ -174,7 +180,7 @@ crontab (`crontab -e`), every Monday at 9:00:
 
 ```
 PATH=/Users/you/.nvm/versions/node/v22.12.0/bin:/usr/bin:/bin:/usr/sbin:/sbin
-0 9 * * 1  tmpura --headless >/dev/null 2>&1
+0 9 * * 1  tmpura --headless --run >/dev/null 2>&1
 ```
 
 launchd, `~/Library/LaunchAgents/tmpura.plist`, loaded with
@@ -187,7 +193,7 @@ launchd, `~/Library/LaunchAgents/tmpura.plist`, loaded with
 <dict>
   <key>Label</key><string>tmpura</string>
   <key>ProgramArguments</key>
-  <array><string>/Users/you/.nvm/versions/node/v22.12.0/bin/tmpura</string><string>--headless</string></array>
+  <array><string>/Users/you/.nvm/versions/node/v22.12.0/bin/tmpura</string><string>--headless</string><string>--run</string></array>
   <key>EnvironmentVariables</key>
   <dict><key>PATH</key><string>/Users/you/.nvm/versions/node/v22.12.0/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
   <key>StartCalendarInterval</key>
@@ -233,7 +239,7 @@ swap and other apps writing to the disk also hide freed space. tmpura checks the
 one applies.
 
 **What can tmpura delete?**
-Only items you selected, or the recommended ones in headless mode. Paths must be at least two levels
+Only items you selected, or the recommended ones with `--headless --run`. Paths must be at least two levels
 below your home folder, symlinks and `..` are refused, and so is any folder that leads outside your
 home through a symlink. Homebrew runs with `HOMEBREW_NO_AUTOREMOVE=1`, so it never uninstalls
 packages you did not select. Use `--dry-run` to see what would happen.

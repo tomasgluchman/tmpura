@@ -14,7 +14,7 @@ test('a task that exceeds its time limit marks the started item interrupted', DE
 	c.task('t', {timeout: 2});
 	const slow = c.input('t', 'slow', 16); // runs first (largest) and waits for a release that never comes
 	const later = c.input('t', 'later', 4);
-	const r = await c.tmpura(['--headless', '--level', 'all']);
+	const r = await c.tmpura(['--headless', '--run', '--level', 'all']);
 	assert.equal(r.code, 1, r.stdout);
 	assert.ok(c.started('slow'));
 	const report = reportPair(reportPath(r.stdout));
@@ -32,7 +32,7 @@ test('a second signal ends the current item at once, writes the report and exits
 	c.task('t');
 	const slow = c.input('t', 'slow', 16);
 	const later = c.input('t', 'later', 4);
-	const run = c.start(`${c.pkg}/src/main.tsx`, ['--headless', '--level', 'all']);
+	const run = c.start(`${c.pkg}/src/main.tsx`, ['--headless', '--run', '--level', 'all']);
 	await until(() => c.started('slow'));
 	run.child.kill('SIGINT');
 	await run.line(/== interrupted: stopping after the current item/);
@@ -54,7 +54,7 @@ test('a first signal lets the current item finish, runs no further item and writ
 	c.task('t');
 	const slow = c.input('t', 'slow', 16);
 	const later = c.input('t', 'later', 4);
-	const run = c.start(`${c.pkg}/src/main.tsx`, ['--headless', '--level', 'all']);
+	const run = c.start(`${c.pkg}/src/main.tsx`, ['--headless', '--run', '--level', 'all']);
 	await until(() => c.started('slow'));
 	run.child.kill('SIGINT');
 	await run.line(/== interrupted: stopping after the current item/);
