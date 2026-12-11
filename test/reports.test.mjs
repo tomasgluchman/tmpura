@@ -2,7 +2,7 @@
 // next one, and startedBy names the entry point. (The dashboard's startedBy: engine.test.mjs.)
 
 import assert from 'node:assert/strict';
-import {renameSync} from 'node:fs';
+import {chmodSync, existsSync, mkdirSync, readdirSync, renameSync} from 'node:fs';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {FINDING, makeCase, outcomes, reportPair, reportPath} from './support/case.mjs';
@@ -113,4 +113,21 @@ test('--run without --headless, with --dry-run or with a subcommand is a usage e
 		assert.equal(r.code, 2, `${args}: ${r.stderr}`);
 	}
 	assert.deepEqual(c.modes('rec'), []);
+});
+
+test('a headless run whose report could not be saved exits 1 and says so', async t => {
+	const c = makeCase(t);
+	c.task('rec');
+	const rec = c.input('rec', 'rec');
+	mkdirSync(c.reports, {recursive: true});
+	chmodSync(c.reports, 0o500); // stays empty, so the case's removal still works
+	for (const args of [['--headless', '--run'], ['--headless']]) {
+		const r = await c.tmpura(args);
+		assert.equal(r.code, 1, `${args}: ${r.stdout}`);
+		assert.match(r.stdout, /! report not saved/);
+		assert.match(r.stderr, /the report was not saved/);
+	}
+	assert.deepEqual(c.calls('rec'), [rec], 'the run itself went ahead');
+	assert.ok(readdirSync(c.logs).some(f => f.endsWith('.log')), 'the daily log was written');
+	assert.equal(existsSync(c.reports) && readdirSync(c.reports).length, 0);
 });

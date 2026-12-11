@@ -61,6 +61,9 @@ export async function headless(level: Level, dryRun: boolean, run: boolean) {
 	const open = engine.tasks.filter(t => t.items.some(i => i.status === 'pending' && !i.inUse));
 	if (open.length) engine.note(`left for review: ${open.map(t => t.id).join(', ')}`);
 	if (cutShort()) return 130;
+	// A cron job has no other record of what was cleaned.
+	if (!engine.reportFile) console.error('tmpura: the report was not saved (see the output above)');
 	// Failed or interrupted items and failed scans count: a scan that failed may have hidden what needed cleaning.
-	return engine.tasks.some(t => t.error || t.items.some(i => i.status === 'err' || i.status === 'interrupted')) ? 1 : 0;
+	const failed = engine.tasks.some(t => t.error || t.items.some(i => i.status === 'err' || i.status === 'interrupted'));
+	return failed || !engine.reportFile ? 1 : 0;
 }
