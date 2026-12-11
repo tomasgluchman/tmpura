@@ -114,7 +114,7 @@ class Case {
 	 * keeps task.sh's default (safe_rm). runCmd: the body of run_cmd, for an item_cmd item ("@"). user: true
 	 * puts it in the user's tasks folder instead of the staged package.
 	 */
-	task(id, {title = `Fixture ${id}`, recommended = true, blockedBy = '', blockedName = '', timeout = 60, scan = 'children "$IN" | sized', runItem = true, runCmd = '', user = false} = {}) {
+	task(id, {title = `Fixture ${id}`, recommended = true, blockedBy = '', blockedName = '', blockedAll = false, timeout = 60, scan = 'children "$IN" | sized', runItem = true, runCmd = '', user = false} = {}) {
 		mkdirSync(this.inputs(id), {recursive: true});
 		mkdirSync(this.moved(id), {recursive: true});
 		const marks = q(join(this.dir, 'marks'));
@@ -125,6 +125,7 @@ class Case {
 			`RECOMMENDED=${recommended ? 'yes' : 'no'}`,
 			`BLOCKED_BY=${q(blockedBy)}`,
 			`BLOCKED_NAME=${q(blockedName)}`,
+			`BLOCKED_ALL=${blockedAll ? 'yes' : 'no'}`,
 			`TIMEOUT=${timeout}`,
 			`IN=${q(this.inputs(id))}`,
 			`scan() { ${scan}; }`,

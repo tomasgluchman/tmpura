@@ -2,6 +2,7 @@
 // task protocol (bash <task> run|scan) with fixture tasks.
 
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -73,4 +74,34 @@ test('in use: lsof output decides, and everything is in use when lsof lists noth
 
 	c.stub('pgrep', 'exit 1'); // the app is not running
 	assert.deepEqual(await inUse(), {[open]: '', [free]: ''});
+});
+
+test('BLOCKED_ALL: while the app runs every item is in use, also in the run; otherwise none', async t => {
+	const c = makeCase(t);
+	c.task('all', {blockedBy: 'some-app', blockedName: 'Some App', blockedAll: true});
+	const a = c.input('all', 'a');
+	const b = c.input('all', 'b');
+	const inUse = async () => Object.fromEntries((await c.bash('all', 'scan')).lines.filter(([k]) => k === 'item').map(([, , , id, use]) => [id, use]));
+
+	c.stub('pgrep', 'echo 4242');
+	c.stub('lsof', `printf 'p4242\\nn/elsewhere\\n'`); // it has no item open
+	assert.deepEqual(await inUse(), {[a]: 'Some App', [b]: 'Some App'});
+	const run = await c.bash('all', 'run', {ids: [a]});
+	assert.deepEqual(run.lines, [['skip', a, 'in use by Some App']]);
+	assert.deepEqual(c.calls('all'), []);
+
+	c.stub('pgrep', 'exit 1');
+	assert.deepEqual(await inUse(), {[a]: '', [b]: ''});
+});
+
+test('codex_runtimes: its process pattern matches Codex, not the task script itself', () => {
+	const pattern = /^BLOCKED_BY="([^"]+)"/m.exec(readFileSync(join(import.meta.dirname, '../tasks/codex_runtimes.sh'), 'utf8'))[1];
+	const matches = command => spawnSync('grep', ['-qE', pattern], {input: command}).status === 0;
+	for (const command of [
+		'codex',
+		'/Users/me/.codex/packages/app-server-daemon/releases/0.177.1-aarch64-apple-darwin/bin/codex app-server --listen unix://',
+		'/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex -c x=1 app-server',
+		'/Applications/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/Versions/1/Helpers/Codex (Aperitif).app/Contents/MacOS/Codex (Aperitif)',
+	]) assert.ok(matches(command), command);
+	assert.equal(matches('bash /usr/local/lib/node_modules/tmpura/tasks/codex_runtimes.sh scan'), false);
 });

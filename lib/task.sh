@@ -9,6 +9,8 @@
 #   OS            platforms the task runs on, as in Node's process.platform: "darwin", "darwin linux" (default: all)
 #   BLOCKED_BY    `pgrep -f` pattern of an app; items it has open are never touched (optional)
 #   BLOCKED_NAME  display name of that app
+#   BLOCKED_ALL   yes = while that app runs, every item counts as in use, not only the files it has open:
+#                 for apps that load files on demand. The pattern must not match the task script itself.
 #   TIMEOUT       run time limit in seconds (default 900)
 #   scan()        prints items with `sized`, `item_cmd` or `option_cmd`
 #   run_cmd()     runs the command behind item "@" (item_cmd), or "@<name>" with <name> as $1 (option_cmd)
@@ -39,7 +41,7 @@ export HOMEBREW_NO_AUTO_UPDATE=1
 # brew cleanup and brew uninstall would otherwise also uninstall dependencies nobody selected.
 export HOMEBREW_NO_AUTOREMOVE=1
 : "${SECTION:=caches}" "${RECOMMENDED:=no}" "${RISK_NOTE:=}" "${COMMAND:=}" "${OS:=}"
-: "${BLOCKED_BY:=}" "${BLOCKED_NAME:=$BLOCKED_BY}" "${TIMEOUT:=900}"
+: "${BLOCKED_BY:=}" "${BLOCKED_NAME:=$BLOCKED_BY}" "${BLOCKED_ALL:=no}" "${TIMEOUT:=900}"
 
 # ---------- helpers for tasks ----------
 
@@ -63,6 +65,7 @@ list_open_files() {
   fi
   OPEN_LIST=$OPEN_FILE
   : >"$OPEN_LIST"
+  if [ "$BLOCKED_ALL" = yes ]; then echo '*' >"$OPEN_LIST"; return 0; fi
   [ $rc -eq 0 ] && lsof -Fn -p "$(echo $pids | tr ' ' ,)" 2>/dev/null | sed -n 's/^n//p' >"$OPEN_LIST"
   [ -s "$OPEN_LIST" ] || echo '*' >"$OPEN_LIST"
 }

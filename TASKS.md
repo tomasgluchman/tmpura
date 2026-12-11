@@ -69,7 +69,9 @@ run_cmd() { if [ "${1:-}" = all ]; then docker image prune -af; else docker imag
   `no`, so the user reviews them.
 - **scan reads only.** It runs on every start, also in a dry run, and should finish within a minute.
 - **Paths go NUL-separated** into `sized` (`find … -print0`, `children`), so any file name works.
-- **BLOCKED_BY** names the app that uses the files; its open files are then never touched.
+- **BLOCKED_BY** names the app that uses the files; its open files are then never touched. An app
+  that loads files only when it needs them keeps none open: add `BLOCKED_ALL=yes`, and while it runs
+  every item counts as in use (the pattern must not match your task file's own name).
 - **RISK_NOTE** says what the user loses, in a few words.
 - **A command acts on what exists when it runs**, not on what the scan saw: approving `brew cleanup`
   approves whatever it cleans then. A plan checks an item's id (and a path's inode), so when the scan
