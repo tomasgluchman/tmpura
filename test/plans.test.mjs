@@ -140,7 +140,7 @@ test('a plan item belongs to its task: another task listing the same path is not
 	assert.deepEqual(json(real).items.map(i => [i.task, i.id, i.status]), [['q', shared, 'ok']]);
 	assert.deepEqual(c.calls('q'), [shared]);
 	assert.deepEqual(c.calls('p'), []);
-	assert.ok(c.modes('p').includes('meta') && !c.modes('p').includes('scan'), 'a task not in the plan is not even scanned');
+	assert.deepEqual(c.modes('p'), [], 'a task not in the plan does not even run its meta');
 });
 
 test('a selection of only unknown items of a healthy task is not a failure (exit 0) and writes no plan', async t => {

@@ -82,14 +82,19 @@ export async function readSelection(file: string): Promise<Wanted[]> {
 export function select(engine: Engine, wanted: Wanted[], fromPlan: boolean): Item[] {
 	engine.select('none');
 	const skipped: Item[] = [];
+	// By task and item id: a search per wanted item would be quadratic for large selections.
+	const tasks = new Map(engine.tasks.map(t => [t.id, t]));
+	const items = new Map(engine.tasks.map(t => [t, new Map(t.items.map(i => [i.id, i]))]));
 	for (const w of wanted) {
-		let task = engine.tasks.find(t => t.id === w.task);
+		let task = tasks.get(w.task);
 		if (!task) {
 			// No such task (anymore): a placeholder keeps the item in the report.
 			task = {id: w.task, file: '', title: w.task, section: 'caches', riskNote: '', command: '', recommended: false, blockedBy: '', source: 'user', timeout: 0, state: 'error', error: 'no such task', notes: [], items: []} satisfies Task;
 			engine.tasks.push(task);
+			tasks.set(task.id, task);
+			items.set(task, new Map());
 		}
-		let item = task.items.find(i => i.id === w.id);
+		let item = items.get(task)!.get(w.id);
 		const reason =
 			!task.file ? `no such task: ${w.task}`
 			: !item ? `${fromPlan ? 'changed since plan: no longer' : 'not'} found by the scan${task.error ? ` (the task's scan failed: ${task.error})` : ''}`
@@ -99,6 +104,7 @@ export function select(engine: Engine, wanted: Wanted[], fromPlan: boolean): Ite
 		if (!item) {
 			item = {id: w.id, label: w.name ?? '', kb: w.expectedKb ?? null, recommended: false, inUse: '', created: null, inode: null, mtime: null, selected: false, status: 'pending'};
 			task.items.push(item);
+			items.get(task)!.set(w.id, item);
 		}
 		if (reason) skipped.push(Object.assign(item, {status: 'skipped', error: reason} as const));
 		else item.selected = true;

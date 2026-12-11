@@ -357,12 +357,15 @@ export class Engine {
 		this.onChange();
 	}
 
-	/** Built-in tasks plus the user's own from the task folder (config.ts); a user task replaces a built-in one of the same name. */
-	async load() {
+	/**
+	 * Built-in tasks plus the user's own from the task folder (config.ts); a user task replaces a built-in one
+	 * of the same name. only: load just these task ids (their file name), without running the others' meta.
+	 */
+	async load(only?: Set<string>) {
 		const files = new Map<string, [string, Task['source']]>();
 		for (const [dir, source] of [[PATHS.builtInTasks, 'built-in'], [PATHS.userTasks, 'user']] as const) {
 			if (!existsSync(dir)) continue;
-			for (const f of readdirSync(dir).filter(f => f.endsWith('.sh'))) files.set(f.slice(0, -3), [join(dir, f), source]);
+			for (const f of readdirSync(dir).filter(f => f.endsWith('.sh') && (!only || only.has(f.slice(0, -3))))) files.set(f.slice(0, -3), [join(dir, f), source]);
 		}
 		const tasks = await Promise.all([...files].map(async ([id, [file, source]]) => {
 			const meta: Record<string, string> = {};
@@ -511,7 +514,8 @@ export class Engine {
 		const thin = this.thinItem();
 		if (selected.length && thin && !thin.selected)
 			this.note(`· Time Machine local snapshots keep a copy of what this run cleans: the space comes free as macOS removes them, usually within a day. To free it now, also select "${this.taskOf(thin).title}".`);
-		for (const i of skipped) this.note(`    – ${itemName(this.taskOf(i), i)}: skipped, ${i.error}`);
+		const ownerOf = this.owners();
+		for (const i of skipped) this.note(`    – ${itemName(ownerOf(i), i)}: skipped, ${i.error}`);
 		// Thinning snapshots last frees what the tasks before it deleted.
 		for (const t of [...this.tasks.filter(t => t.id !== THIN_TASK), ...this.tasks.filter(t => t.id === THIN_TASK)]) {
 			const items = t.items.filter(i => i.selected && this.selectable(i));
@@ -632,6 +636,11 @@ export class Engine {
 	}
 
 	taskOf = (i: Item) => this.tasks.find(t => t.items.includes(i))!;
+	/** taskOf for many items: one lookup table instead of a search per item. */
+	owners() {
+		const owner = new Map(this.tasks.flatMap(t => t.items.map(i => [i, t] as const)));
+		return (i: Item) => owner.get(i)!;
+	}
 
 	/**
 	 * Writes the run as a text and a JSON report with the same data (JSON.md): who, when, on what system,
@@ -646,6 +655,7 @@ export class Engine {
 		const sys = systemInfo();
 		const user = userInfo();
 		const sum = (list: Item[]) => list.reduce((s, i) => s + (i.kb ?? 0), 0);
+		const taskOf = this.owners();
 		const ok = items.filter(i => i.status === 'ok');
 		const failed = items.filter(i => i.status === 'err');
 		const skipped = items.filter(i => i.status === 'skipped' || i.status === 'pending');
@@ -671,7 +681,7 @@ export class Engine {
 		const planFile = this.dryRun && !scanOnly && items.some(i => i.status === 'ok') ? file('plan.json') : '';
 
 		const entries = items.map(i => {
-			const t = this.taskOf(i);
+			const t = taskOf(i);
 			return {
 				task: t.id,
 				taskTitle: t.title,
@@ -757,7 +767,7 @@ export class Engine {
 			...(scanErrors.length ? ['', 'Scan errors', '-----------', ...scanErrors.map(e => `${e.title} [${e.task}]: ${e.error}`)] : []),
 			...(scanOnly && this.blocks.length ? ['', 'Analysis', '--------', ...blockLines(this.blocks)] : []),
 			...(this.why.length ? ['', 'Why less space may have come free', '---------------------------------', ...this.why.map(w => `- ${w}`)] : []),
-			...(failed.length ? ['', 'Failures', '--------', ...failed.map(i => `${itemName(this.taskOf(i), i)}: ${i.error}`)] : []),
+			...(failed.length ? ['', 'Failures', '--------', ...failed.map(i => `${itemName(taskOf(i), i)}: ${i.error}`)] : []),
 			...(this.sudo.length ? [
 				'',
 				'Needs sudo: run these yourself in a terminal',
@@ -780,7 +790,7 @@ export class Engine {
 		if (planFile) {
 			const expires = new Date(finished.getTime() + PLAN_HOURS * 3600 * 1000);
 			const planItems = items.filter(i => i.status === 'ok').map(i => {
-				const t = this.taskOf(i);
+				const t = taskOf(i);
 				return {task: t.id, id: i.id, name: itemName(t, i), expectedKb: i.kb, recommended: i.recommended, riskNote: t.riskNote, inode: i.inode, mtime: i.mtime === null ? null : new Date(i.mtime).toISOString()};
 			});
 			// The code that will run the items: clean --plan refuses the plan when it changed.
