@@ -38,8 +38,7 @@
     "node": ">=22"
   },
   "os": [
-    "darwin",
-    "linux"
+    "darwin"
   ],
   "scripts": {
     "build": "tsc -p .",

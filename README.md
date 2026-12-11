@@ -259,9 +259,10 @@ The report lists the command and its warning (for example, Bluetooth devices dis
 seconds). Run it yourself in a terminal if you want it.
 
 **Does it work on Linux or Windows?**
-It is built and tested on macOS. Tasks declare their platforms (`OS=darwin`), and the cross-platform
-ones (npm, uv, bun, Go, pip, Homebrew) already run on Linux; Linux still needs its own tasks and an
-analysis script (`lib/analyze-linux.sh`). On Windows the bash tasks need Git Bash or WSL.
+Not yet: it is built and tested on macOS, and npm installs it only there. Tasks declare their
+platforms (`OS=darwin`), and the cross-platform ones (npm, uv, bun, Go, pip, Homebrew) may already
+work on Linux; Linux still needs its own tasks, an analysis script (`lib/analyze-linux.sh`) and a test
+of the whole package before it is listed again. On Windows the bash tasks need Git Bash or WSL.
 
 ## Development
 
