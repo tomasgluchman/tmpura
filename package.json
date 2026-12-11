@@ -33,6 +33,7 @@
     "TASKS.md",
     "JSON.md",
     "AGENT_GUIDE.md",
+    "CHANGELOG.md",
     "skills"
   ],
   "engines": {
