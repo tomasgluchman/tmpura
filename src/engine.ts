@@ -90,6 +90,8 @@ export const REPORT_DIR = join(LOG_DIR, 'reports');
 export const PATHS = {userTasks: settings.tasksDir, guide: join(ROOT, 'TASKS.md'), agentGuide: join(ROOT, 'AGENT_GUIDE.md'), json: join(ROOT, 'JSON.md'), lib: LIB, builtInTasks: join(ROOT, 'tasks'), logs: LOG_DIR};
 export const SCHEMA = 1; // version of the JSON formats (JSON.md)
 export const PLAN_HOURS = 24; // a plan older than this is refused
+/** Thins Time Machine local snapshots, which keep a copy of what other tasks delete: it runs after them. */
+export const THIN_TASK = 'tm_snapshots';
 
 export const freeKb = () => {
 	const s = statfsSync(homedir());
@@ -233,17 +235,22 @@ function swapUsedKb() {
 	return used ? Math.round(Number(used[1]) * 1024) : null;
 }
 
-/** Likely reasons why deleting items freed less disk space than their size. */
-function explainLowFreed(started: Date, freed: number, swapAtRun: number | null) {
+/** Time Machine local snapshots, if the newest one was taken before `started`: then they keep files deleted since. */
+function snapshotsBefore(started: Date) {
+	if (process.platform !== 'darwin') return null;
+	const snapshots = spawnSync('tmutil', ['listlocalsnapshots', '/']).stdout?.toString().match(/com\.apple\.TimeMachine\.\d{4}-\d\d-\d\d-\d{6}/g) ?? [];
+	const newest = snapshots.map(s => s.slice(-17)).sort().at(-1);
+	if (!newest) return null;
+	const [, y, mo, d, h, mi] = /(\d{4})-(\d\d)-(\d\d)-(\d\d)(\d\d)/.exec(newest)!;
+	return new Date(+y, +mo - 1, +d, +h, +mi) < started ? {count: snapshots.length, newest: `${h}:${mi}`} : null;
+}
+
+/** Likely reasons why deleting items freed less disk space than their size. held: what the snapshots keep, if they do. */
+function explainLowFreed(snapshots: ReturnType<typeof snapshotsBefore>, held: number, freed: number, swapAtRun: number | null) {
 	const why: string[] = [];
-	if (process.platform === 'darwin') {
-		const snapshots = spawnSync('tmutil', ['listlocalsnapshots', '/']).stdout?.toString().match(/com\.apple\.TimeMachine\.\d{4}-\d\d-\d\d-\d{6}/g) ?? [];
-		const newest = snapshots.map(s => s.slice(-17)).sort().at(-1);
-		if (newest) {
-			const [, y, mo, d, h, mi] = /(\d{4})-(\d\d)-(\d\d)-(\d\d)(\d\d)/.exec(newest)!;
-			if (new Date(+y, +mo - 1, +d, +h, +mi) < started)
-				why.push(`${snapshots.length} Time Machine local snapshots (newest ${h}:${mi}) still hold the deleted files: the space returns as they expire, within 24 h. To free it now, run "Time Machine: thin local snapshots".`);
-		}
+	if (snapshots) {
+		const n = snapshots.count === 1 ? '1 local snapshot' : `${snapshots.count} local snapshots`;
+		why.push(`Time Machine keeps ${n} (newest ${snapshots.newest}) with a copy of the deleted files, so ~${humanKb(held)} is not free yet: it comes back as macOS removes them, usually within a day. To free it now, run "Time Machine: thin local snapshots".`);
 	}
 	const swapNow = swapUsedKb();
 	if (swapAtRun !== null && swapNow !== null && swapNow - swapAtRun > 100 * 1024)
@@ -269,6 +276,7 @@ export class Engine {
 	planId = '';
 	sudo: {task: string; command: string; warning: string}[] = []; // commands of the last run that need root
 	why: string[] = []; // reasons the last run freed less than expected
+	heldKb: number | null = null; // cleaned by the last run, but kept by Time Machine local snapshots
 	runStarted = 0; // ms
 	runEnded = 0;
 	log: string[] = []; // last lines, for display
@@ -407,6 +415,11 @@ export class Engine {
 		return this.tasks.flatMap(t => t.items.filter(i => i.selected && this.selectable(i)));
 	}
 
+	/** The item that thins Time Machine local snapshots, if the scan found some. */
+	thinItem() {
+		return this.tasks.find(t => t.id === THIN_TASK)?.items.find(i => i.id === '@' && this.selectable(i));
+	}
+
 	/** Ends the run after the current item. Skipped items stay pending and selected. */
 	stop() {
 		this.stopping = true;
@@ -431,14 +444,19 @@ export class Engine {
 		this.runLog = [];
 		this.sudo = [];
 		this.why = [];
+		this.heldKb = null;
 		this.planFile = this.planId = '';
 		this.runStarted = started.getTime();
 		const swapAtRun = swapUsedKb();
 		this.running = true;
 		this.stopping = false;
 		this.note(`== cleanup${this.dryRun ? ' (dry run)' : ''}${plan ? `, plan ${plan}` : ''} ==`);
+		const thin = this.thinItem();
+		if (selected.length && thin && !thin.selected)
+			this.note(`· Time Machine local snapshots keep a copy of what this run cleans: the space comes free as macOS removes them, usually within a day. To free it now, also select "${this.taskOf(thin).title}".`);
 		for (const i of skipped) this.note(`    – ${itemName(this.taskOf(i), i)}: skipped, ${i.error}`);
-		for (const t of this.tasks) {
+		// Thinning snapshots last frees what the tasks before it deleted.
+		for (const t of [...this.tasks.filter(t => t.id !== THIN_TASK), ...this.tasks.filter(t => t.id === THIN_TASK)]) {
 			const items = t.items.filter(i => i.selected && this.selectable(i));
 			if (!items.length || this.stopping) continue;
 			t.state = 'running';
@@ -485,7 +503,7 @@ export class Engine {
 					} else if (kind === 'ok' && item) {
 						this.freeNow = freeKb();
 						Object.assign(item, {status: 'ok', freedKb: this.freeNow - freeAtItem});
-						this.note(`    ✓ ${name} (expected ${humanKb(item.kb)}, free space ${signedKb(this.freeNow - freeAtItem)})`);
+						this.note(`    ✓ ${name} (${humanKb(item.kb)})`); // its free-space change is noise: other writes, snapshots
 						feed();
 					} else if (kind === 'err' && item) {
 						Object.assign(item, {status: 'err', error: b});
@@ -521,13 +539,16 @@ export class Engine {
 		if (!this.dryRun && expected >= LOW_FREED_MIN_KB && this.freeNow - this.freeAtRun < expected / 2) {
 			await new Promise(done => setTimeout(done, 2000)); // APFS frees space in the background
 			this.freeNow = freeKb();
-			if (this.freeNow - this.freeAtRun < expected / 2) {
-				this.why = explainLowFreed(started, this.freeNow - this.freeAtRun, swapAtRun);
-				this.note(`== freed ${signedKb(this.freeNow - this.freeAtRun)} of ~${humanKb(expected)} expected; why: ==`);
+			const freed = this.freeNow - this.freeAtRun;
+			if (freed < expected / 2) {
+				const snapshots = snapshotsBefore(started);
+				if (snapshots) this.heldKb = Math.max(0, expected - freed);
+				this.why = explainLowFreed(snapshots, this.heldKb ?? 0, freed, swapAtRun);
+				this.note(`== cleaned ~${humanKb(expected)}, free space ${signedKb(freed)}; why less: ==`);
 				for (const line of this.why) this.note(`    • ${line}`);
 			}
 		}
-		this.note(`== done, free ${humanKb(this.freeNow)} (freed ${humanKb(Math.max(0, this.freeNow - this.freeAtRun))}) ==`);
+		this.note(`== done, free ${humanKb(this.freeNow)} (${signedKb(this.freeNow - this.freeAtRun)}) ==`);
 		this.runEnded = Date.now();
 		this.running = false;
 		try {
@@ -631,7 +652,7 @@ export class Engine {
 				skipped: skipped.length,
 				interrupted: interrupted.length,
 				stoppedByUser: this.stopping,
-				free: {beforeKb: this.freeAtRun, afterKb: this.freeNow, freedKb: freed},
+				free: {beforeKb: this.freeAtRun, afterKb: this.freeNow, freedKb: freed, heldKb: this.heldKb},
 			},
 			lowFreed: this.why,
 			sudo: this.sudo,
@@ -666,12 +687,13 @@ export class Engine {
 				`Recommended: ${recommended.length} items, ~${humanKb(sum(recommended))}`,
 				`Free space:  ${humanKb(this.freeNow)}`,
 			] : [
-				`Items:       ${items.length}, ~${humanKb(sum(items))} expected`,
-				`${this.dryRun ? 'Would clean:' : 'Cleaned:    '} ${ok.length} items, ~${humanKb(sum(ok))} expected`,
+				`Items:       ${items.length}, ~${humanKb(sum(items))}`,
+				`${this.dryRun ? 'Would clean:' : 'Cleaned:    '} ${ok.length} items, ~${humanKb(sum(ok))}`,
 				`Failed:      ${failed.length}`,
 				`Skipped:     ${skipped.length}${this.stopping ? ' (stopped by the user)' : ''}`,
 				...(interrupted.length ? [`Interrupted: ${interrupted.length} (may be partly cleaned; running them again is safe)`] : []),
-				`Free space:  ${humanKb(this.freeAtRun)} before, ${humanKb(this.freeNow)} after (freed ${humanKb(Math.max(0, freed))} measured)`,
+				`Free space:  ${humanKb(this.freeAtRun)} before, ${humanKb(this.freeNow)} after (${signedKb(freed)})`,
+				...(this.heldKb !== null ? [`Not yet free: ~${humanKb(this.heldKb)}, held by Time Machine local snapshots (see below)`] : []),
 			]),
 			...(scanErrors.length ? ['', 'Scan errors', '-----------', ...scanErrors.map(e => `${e.title} [${e.task}]: ${e.error}`)] : []),
 			...(scanOnly && this.blocks.length ? ['', 'Analysis', '--------', ...blockLines(this.blocks)] : []),

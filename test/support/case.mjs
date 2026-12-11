@@ -111,10 +111,10 @@ class Case {
 	 * Writes a fixture task. By default it lists the files in home/work/<id> with `sized`, and its run_item
 	 * accepts only those files: it records the call and moves the file to moved/<id>. A name starting with
 	 * "fail" fails; one starting with "slow" marks its start and waits for release(name). runItem: false
-	 * keeps task.sh's default (safe_rm). user: true puts it in the user's tasks folder instead of the
-	 * staged package.
+	 * keeps task.sh's default (safe_rm). runCmd: the body of run_cmd, for an item_cmd item ("@"). user: true
+	 * puts it in the user's tasks folder instead of the staged package.
 	 */
-	task(id, {title = `Fixture ${id}`, recommended = true, blockedBy = '', blockedName = '', timeout = 60, scan = 'children "$IN" | sized', runItem = true, user = false} = {}) {
+	task(id, {title = `Fixture ${id}`, recommended = true, blockedBy = '', blockedName = '', timeout = 60, scan = 'children "$IN" | sized', runItem = true, runCmd = '', user = false} = {}) {
 		mkdirSync(this.inputs(id), {recursive: true});
 		mkdirSync(this.moved(id), {recursive: true});
 		const marks = q(join(this.dir, 'marks'));
@@ -128,6 +128,7 @@ class Case {
 			`TIMEOUT=${timeout}`,
 			`IN=${q(this.inputs(id))}`,
 			`scan() { ${scan}; }`,
+			...(runCmd ? [`run_cmd() { ${runCmd}; }`] : []),
 			...(runItem ? [
 				'run_item() {',
 				`  printf '%s\\n' "$1" >>${q(join(this.dir, `calls/${id}.items`))}`,

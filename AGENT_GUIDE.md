@@ -40,7 +40,10 @@ JSON formats (JSON.md), the task guide (TASKS.md) and the reports are.
    expected kB. A selection that is not valid JSON exits with `2` and prints nothing on stdout.
 5. **Approval.** Show the plan to the user, with the sizes from the dry-run report (they can differ
    from the scan): every item with its size and risk, the skipped items with their reason, the
-   total, and the plan id. Ask for a yes. Changing the selection means a new dry run and a new plan.
+   total, and the plan id. If the scan has an item in task `tm_snapshots`, Time Machine local
+   snapshots keep a copy of what is deleted: tell the user the space comes free only as macOS
+   removes them (usually within a day), unless they also select that item (it runs last; they lose
+   the local hourly versions). Ask for a yes. Changing the selection means a new dry run and a new plan.
    A plan in which nothing would be cleaned (`summary.cleaned.items` is `0`) is not worth showing:
    tell the user why the items were skipped.
 6. **Run the plan.** `tmpura clean --plan <id> --json`. It scans the plan's tasks again and cleans
@@ -129,16 +132,19 @@ first: `tmpura reports --json`):
 - `summary`: `items` (a number), `expectedKb`, `cleaned` and `recommended` (each `{items,
   expectedKb}`; in a dry run `cleaned` means "would be cleaned"), `failed`, `skipped`, `interrupted`
   (numbers), `stoppedByUser`, and `free` (`beforeKb`, `afterKb`, `freedKb`: the measured change of
-  free space; `0` in a dry run).
+  free space, `0` in a dry run; `heldKb`: cleaned but not free yet because Time Machine local
+  snapshots keep it, `null` when they do not). Report what was cleaned and the change of free space
+  as two numbers; never call the cleaned size "freed".
 - `items[]`: `task`, `taskTitle`, `id`, `name` (the text to show: the command or the path),
   `recommended`, `riskNote`, `status` (`ok`: cleaned, or would be in a dry run; `failed`, `skipped`,
   `interrupted`), `reason`, `expectedKb` and `freedKb` (`null` when it did not run, as in a dry
-  run). `interrupted` means the item may be partly cleaned; running it again is safe.
+  run; noisy, do not report it per item). `interrupted` means the item may be partly cleaned;
+  running it again is safe.
 - `sudo[]`: `command` and `warning` for the user to run themselves.
 - `lowFreed[]`: why less space came free than the items' size. Usually Time Machine local snapshots
-  still hold the deleted files (the space returns within 24 hours, or after the task "Time Machine:
-  thin local snapshots"), swap grew, or other apps wrote to the disk meanwhile. Pass the reasons on
-  in plain words.
+  keep the deleted files (the space comes free as macOS removes them, usually within a day, or after
+  the task "Time Machine: thin local snapshots"), swap grew, or other apps wrote to the disk
+  meanwhile. Pass the reasons on in plain words.
 - `scanErrors[]`: tasks whose scan failed. `findings`: the analysis, in a scan-only report.
 
 ## Own tasks

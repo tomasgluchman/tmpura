@@ -168,6 +168,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 	const runFocused = !detail && tab === 'cleanup' && cursor === nav.length && nav.length > 0; // the Run button below the list
 	const spin = SPIN[tick.current % SPIN.length];
 	const selected = engine.selected();
+	const thin = engine.thinItem(); // Time Machine local snapshots were found: they keep what the run deletes
 	const runView = phase === 'run' || phase === 'stop' || phase === 'finished'; // the run log takes most of the screen
 	const runListHeight = Math.max(5, Math.floor((rows - 3) * 0.3));
 	const infoHeight = runView ? rows - 3 - runListHeight : tab === 'cleanup' ? 6 : 0;
@@ -261,6 +262,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		if (phase === 'confirm') {
 			if (key.return) startRun();
 			else if (key.escape) setPhase('idle');
+			else if (input === 't' && thin) toggle([thin]);
 			return;
 		}
 		if (phase === 'stop') {
@@ -498,7 +500,6 @@ export function Dashboard({engine}: {engine: Engine}) {
 	};
 	const runTasks = tasksOf(runItems.current);
 	const kbOf = (list: Item[]) => list.reduce((s, i) => s + (i.kb ?? 0), 0);
-	const freed = Math.max(0, engine.freeNow - engine.freeAtRun);
 	const now = engine.current;
 	// The log area: panel minus border, three status lines, the log's top rule and, when finished, the buttons.
 	// Finished: the title line only, and the result panel (border, stats and a blank line, report line, sudo line, buttons).
@@ -514,7 +515,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 	const duration = secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`;
 	const stat = (label: string, value: React.ReactNode, lines = 1) => (
 		<Box height={lines} overflow="hidden">
-			<Box width={10} flexShrink={0}><Text dimColor>{label}</Text></Box>
+			<Box width={13} flexShrink={0}><Text dimColor>{label}</Text></Box>
 			<Box flexShrink={1}><Text wrap={lines > 1 ? 'wrap' : 'truncate-end'}>{value}</Text></Box>
 		</Box>
 	);
@@ -544,8 +545,8 @@ export function Dashboard({engine}: {engine: Engine}) {
 						{now?.item ? `now: ${now.item.id.startsWith('@') ? itemName(now.task, now.item) : tilde(now.item.id)} (${humanKb(now.item.kb)})` : ' '}
 					</Text>
 					<Text wrap="truncate-end">
-						freed <Text bold color="green">{humanKb(freed)}</Text> measured · <Text bold>{humanKb(kbOf(runItems.current.filter(i => i.status === 'ok')))}</Text> expected so far · {humanKb(kbOf(runItems.current))} expected in total
-						<Text dimColor> (measured = change of free disk space; Trash moves and APFS free space later)</Text>
+						cleaned <Text bold>~{humanKb(kbOf(runItems.current.filter(i => i.status === 'ok')))}</Text> of ~{humanKb(kbOf(runItems.current))} · free space <Text bold>{signedKb(measured)}</Text>
+						<Text dimColor> (sizes from the scan; free space can come later: Time Machine snapshots, Trash, APFS)</Text>
 					</Text>
 				</>
 			)}
@@ -558,8 +559,8 @@ export function Dashboard({engine}: {engine: Engine}) {
 				<Box flexDirection="column" alignItems="center" flexShrink={0} borderStyle="double" borderColor={doneColor}>
 					<Box flexDirection="column" width={Math.min(110, columns - 10)} marginBottom={1}>
 						{stat('Items', <>{countItems(runItems.current.length)} selected · <Text color="green">{count('ok')} {engine.dryRun ? 'would be cleaned' : 'cleaned'}</Text>{count('err') ? <Text color="red"> · {count('err')} failed</Text> : ''}{count('interrupted') ? <Text color="red"> · {count('interrupted')} interrupted (may be partly cleaned)</Text> : ''}{skipped ? <Text color="yellow"> · {skipped} skipped</Text> : ''}</>)}
-						{stat('Expected', <><Text bold>~{humanKb(kbOf(runItems.current.filter(i => i.status === 'ok')))}</Text> from the {engine.dryRun ? 'items that would be cleaned' : 'cleaned items'}<Text dimColor> (sizes from the scan; ~{humanKb(kbOf(runItems.current))} selected in total)</Text></>)}
-						{stat('Freed', engine.dryRun ? <Text dimColor>nothing: dry run</Text> : <><Text bold color={measured >= 0.5 * kbOf(runItems.current.filter(i => i.status === 'ok')) ? 'green' : 'yellow'}>{signedKb(measured)}</Text> free space measured<Text dimColor> ({humanKb(engine.freeAtRun)} → {humanKb(engine.freeNow)})</Text></>)}
+						{stat(engine.dryRun ? 'Would clean' : 'Cleaned', <><Text bold>~{humanKb(kbOf(runItems.current.filter(i => i.status === 'ok')))}</Text><Text dimColor> (sizes from the scan; ~{humanKb(kbOf(runItems.current))} selected in total)</Text></>)}
+						{stat('Free space', engine.dryRun ? <Text dimColor>unchanged: dry run</Text> : <><Text bold color={measured >= 0.5 * kbOf(runItems.current.filter(i => i.status === 'ok')) ? 'green' : 'yellow'}>{signedKb(measured)}</Text><Text dimColor> ({humanKb(engine.freeAtRun)} → {humanKb(engine.freeNow)})</Text>{engine.heldKb !== null ? <Text color="yellow"> · ~{humanKb(engine.heldKb)} not free yet</Text> : null}</>)}
 						{engine.why.length ? stat('Why less', <Text color="yellow">{engine.why[0]}</Text>, 2) : null}
 						{stat('Time', `${duration}${engine.why.length > 1 ? ` · ${engine.why.length - 1} more reason${engine.why.length > 2 ? 's' : ''} in the log and report` : ''}`)}
 					</Box>
@@ -617,7 +618,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		progress = {
 			fraction: estimate(runItems.current),
 			label: `${phase === 'run' || phase === 'stop' ? `${spin} ${engine.stopping ? 'Stopping' : 'Cleaning'}` : 'Done'} ${done}/${runItems.current.length}` +
-				`${errors ? ` · ${errors} failed` : ''} · freed ${humanKb(freed)} of ~${humanKb(kbOf(runItems.current))}`,
+				`${errors ? ` · ${errors} failed` : ''} · cleaned ~${humanKb(kbOf(runItems.current.filter(i => i.status === 'ok')))} of ~${humanKb(kbOf(runItems.current))}`,
 		};
 	} else progress = {fraction: 0, label: 'Ready: select items, then press Ctrl+E to run'};
 	const barWidth = Math.max(10, Math.floor(columns * 0.45));
@@ -633,7 +634,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 
 	// ---------- footer ----------
 	const keys = typing ? 'type to filter by name · Enter done · Esc clear'
-		: phase === 'confirm' ? 'Enter run · Esc cancel'
+		: phase === 'confirm' ? `Enter run · Esc cancel${thin ? ' · T thin Time Machine snapshots or not' : ''}`
 		: phase === 'stop' ? 'Enter stop · Esc continue'
 		: phase === 'run' ? '↑↓ PgUp PgDn scroll the log · Esc stop'
 		: phase === 'finished' ? '←→ choose · Enter confirm · ↑↓ scroll the log · Esc OK'
@@ -663,9 +664,9 @@ export function Dashboard({engine}: {engine: Engine}) {
 	);
 
 	// ---------- modals ----------
-	const modal = (title: string, body: React.ReactNode, primary: string, secondary: string, color: string) => {
+	const modal = (title: string, body: React.ReactNode, primary: string, secondary: string, color: string, bodyLines = 3) => {
 		const width = Math.min(64, columns - 4);
-		const height = 12;
+		const height = 9 + bodyLines;
 		return (
 			<Box
 				position="absolute"
@@ -682,7 +683,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 			>
 				<Text bold color={color}>{title}</Text>
 				<Text> </Text>
-				<Box flexDirection="column" alignItems="center" height={3}>{body}</Box>
+				<Box flexDirection="column" alignItems="center" height={bodyLines}>{body}</Box>
 				<Text> </Text>
 				<Box borderStyle="round" borderColor={color} paddingX={5}>
 					<Text bold color={color}>{primary}</Text>
@@ -697,10 +698,17 @@ export function Dashboard({engine}: {engine: Engine}) {
 		`Run cleanup${engine.dryRun ? ' (dry run: nothing is deleted)' : ''}`,
 		<>
 			<Text>{countItems(selected.length)} in {tasksOf(selected).length} tasks</Text>
-			<Text>estimated to free <Text bold color="green">~{humanKb(kbOf(selected))}</Text>{unknown ? ` + ${unknown} command${unknown === 1 ? '' : 's'} of unknown size` : ''}</Text>
+			<Text>to clean <Text bold color="green">~{humanKb(kbOf(selected))}</Text>{unknown ? ` + ${unknown} command${unknown === 1 ? '' : 's'} of unknown size` : ''}</Text>
 			{review ? <Text color="yellow">{countItems(review)} marked review</Text> : <Text> </Text>}
+			{thin ? <>
+				<Text> </Text>
+				{thin.selected
+					? <Text>Time Machine snapshots are thinned last, to free it now</Text>
+					: <><Text color="yellow">Time Machine snapshots keep a copy: the space comes free</Text><Text color="yellow">as macOS removes them, usually within a day</Text></>}
+				<Text dimColor>{thin.selected ? 'T: keep the snapshots' : 'T: thin them too, to free it now (local versions go)'}</Text>
+			</> : null}
 		</>,
-		'Run (Enter)', 'Cancel (Esc)', 'green',
+		'Run (Enter)', 'Cancel (Esc)', 'green', thin ? (thin.selected ? 6 : 7) : 3,
 	) : phase === 'stop' ? modal(
 		'Stop the cleanup?',
 		<>

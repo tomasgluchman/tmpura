@@ -117,7 +117,7 @@ recommended level never selects them; `All` does. Check the selection before you
 | | `space`, `x` | select the task or option |
 | | `Enter`, `→` | open the task's items |
 | | `Ctrl+A` / `Ctrl+R` / `Ctrl+N` | select all / recommended / none |
-| | `Ctrl+E` | run (after a confirmation: `Enter` run, `Esc` cancel) |
+| | `Ctrl+E` | run (after a confirmation: `Enter` run, `Esc` cancel, `T` thin Time Machine snapshots too) |
 | | `↓` past the last task, `Enter` | the same through the **Run** button |
 | item list | `space`, `x` | select the item |
 | | `Ctrl+A` / `Ctrl+R` / `Ctrl+N` | apply to the shown items |
@@ -143,8 +143,9 @@ WezTerm, iTerm2 with the setting on).
   when the run ends. A dry run also writes its plan there. `tmpura reports` lists them.
 - **Daily log:** real runs append to `~/Library/Logs/tmpura/YYYY-MM-DD.log`.
 
-The freed space is measured as the change of free disk space. When clearly less is freed than
-expected, the log and the report say why (see the [FAQ](#faq)).
+The report gives two numbers: what was cleaned (the sizes from the scan) and how free space changed.
+When clearly less space came free than was cleaned, the log and the report say why (see the
+[FAQ](#faq)).
 
 ## Config file
 
@@ -222,11 +223,14 @@ agents.
 
 ## FAQ
 
-**Why was less space freed than expected?**
-Most often because of Time Machine local snapshots: they still hold the deleted files, so the space
-returns when they expire (within 24 hours) or after the task "Time Machine: thin local snapshots".
-Growing swap and other apps writing to the disk also hide freed space. tmpura checks these and says
-which one applies.
+**Why did less space come free than was cleaned?**
+Most often because of Time Machine local snapshots: they keep a copy of the deleted files, so the
+space comes free as macOS removes them, usually within a day. When the scan finds snapshots, the
+confirmation says so before the run, and `T` adds the task "Time Machine: thin local snapshots",
+which then runs after the other tasks and frees the space at once (you lose the local hourly
+versions; backups on the Time Machine disk stay). The report shows what is not free yet. Growing
+swap and other apps writing to the disk also hide freed space. tmpura checks these and says which
+one applies.
 
 **What can tmpura delete?**
 Only items you selected, or the recommended ones in headless mode. Paths must be at least two levels

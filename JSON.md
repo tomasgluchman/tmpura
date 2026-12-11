@@ -135,7 +135,9 @@ no plan and no log.
     "cleaned": {"items": 10, "expectedKb": 2300000},   // dry run: would be cleaned
     "recommended": {"items": 11, "expectedKb": 2350000},
     "failed": 1, "skipped": 1, "interrupted": 0, "stoppedByUser": false,
-    "free": {"beforeKb": 16000000, "afterKb": 18100000, "freedKb": 2100000}
+    "free": {"beforeKb": 16000000, "afterKb": 18100000, "freedKb": 2100000,
+             "heldKb": null}            // cleaned but not free yet: kept by Time Machine local
+                                        // snapshots taken before the run; null when none
   },
   "lowFreed": [],                       // why less space was freed than expected
   "sudo": [{"task": "…", "command": "sudo …", "warning": "…"}],   // for the user to run; never run them
@@ -148,7 +150,8 @@ no plan and no log.
                                         // running it again is safe) | found (scan-only)
     "reason": null,                     // why it failed or was skipped
     "expectedKb": 1048576,              // size from the scan
-    "freedKb": 1040000,                 // change of free space while it ran; null if it did not run
+    "freedKb": 1040000,                 // change of free space while it ran; null if it did not run.
+                                        // Noisy (other writes, snapshots): not what the item freed
     "recommended": true, "riskNote": "…"
   }],
   "log": ["== cleanup ==", "…"]
