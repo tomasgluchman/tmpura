@@ -218,7 +218,7 @@ built-in task replaces it.
 TITLE="Yarn cache"
 RECOMMENDED=yes
 COMMAND="yarn cache clean"
-scan() { command -v yarn >/dev/null && item_cmd "$(dir_kb "$(yarn cache dir)")"; }
+scan() { command -v yarn >/dev/null || return 0; item_cmd "$(dir_kb "$(yarn cache dir)")"; }
 run_cmd() { yarn cache clean; }
 . "$TMPURA_LIB/task.sh"
 ```
