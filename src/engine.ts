@@ -51,6 +51,7 @@ export interface Task {
 	notes: string[];
 	items: Item[];
 	error?: string;
+	metaError?: string; // meta failed or is not valid: the task is shown with this error and never scanned
 }
 
 /** Who started a run, for the reports. */
@@ -195,6 +196,53 @@ export function runScript(
 	});
 }
 
+// ---------- task protocol (lib/task.sh): one reading of meta and scan output, for tmpura and `task test` ----------
+
+export const META_TIMEOUT = 10;
+const META_KEYS = ['title', 'section', 'recommended', 'riskNote', 'command', 'os', 'blockedBy', 'blockedName', 'timeout'];
+
+/** Why a task script's meta or scan failed (timeout, exit code), null if it did not. */
+export function scriptError(r: {code: number | null; stderr: string; timedOut: boolean}, what: 'meta' | 'scan', limitSec: number) {
+	return r.timedOut ? `${what} took longer than ${limitSec} s` : r.code !== 0 ? r.stderr || `exit code ${r.code}` : null;
+}
+
+/** What is wrong with a task's meta values. */
+export function metaProblems(v: Record<string, string>) {
+	const p: string[] = [];
+	for (const k of Object.keys(v)) if (!META_KEYS.includes(k)) p.push(`meta: unknown key "${k}"`);
+	if (!v.title) p.push('meta: TITLE is empty');
+	if (!(v.section in SECTIONS)) p.push(`meta: SECTION "${v.section ?? ''}" is not one of ${Object.keys(SECTIONS).join(', ')}`);
+	if (v.recommended !== 'yes' && v.recommended !== 'no') p.push(`meta: RECOMMENDED "${v.recommended ?? ''}" must be yes or no`);
+	if (!/^[1-9]\d*$/.test(v.timeout ?? '')) p.push(`meta: TIMEOUT "${v.timeout ?? ''}" must be a whole number of seconds`);
+	return p;
+}
+
+export type ScanLine =
+	| {kind: 'item'; id: string; label: string; kb: number | null; recommended: boolean; inUse: string}
+	| {kind: 'note'; text: string}
+	| {kind: 'blank'}
+	| {kind: 'invalid'; problem: string};
+
+/** One scan line, split on tabs. seen: the item ids so far (a duplicate is invalid). */
+export function scanLine(f: string[], seen: Set<string>): ScanLine {
+	const invalid = (problem: string) => ({kind: 'invalid', problem}) as const;
+	if (f.length === 1 && f[0] === '') return {kind: 'blank'};
+	if (f[0] === 'note') return f.length >= 2 ? {kind: 'note', text: f[1]} : invalid('a note needs its text: note<TAB><text>');
+	if (f[0] !== 'item') return invalid('not an item or note line: print other output to stderr');
+	if (f.length < 5 || f.length > 6) return invalid(`an item line has 5 or 6 tab-separated fields, this one has ${f.length}`);
+	const [, kb, rec, id, inUse, label = ''] = f;
+	if (!/^(\d+|-)$/.test(kb)) return invalid(`size "${kb}" must be a number of kB or -`);
+	if (rec !== 'yes' && rec !== 'no') return invalid(`recommended "${rec}" must be yes or no`);
+	if (!id.startsWith('/') && !id.startsWith('@')) return invalid(`item id "${id}" must be an absolute path, @ or @<name>`);
+	if (id.startsWith('/') && id.split('/').includes('..')) return invalid(`item id "${id}" must not contain ..`);
+	if (seen.has(id)) return invalid(`item id "${id}" is listed twice`);
+	seen.add(id);
+	return {kind: 'item', id, label, kb: kb === '-' ? null : Number(kb), recommended: rec === 'yes', inUse};
+}
+
+/** The message for an invalid scan line (line counts from 1). */
+export const lineError = (n: number, f: string[], problem: string) => `scan line ${n}: ${problem}: ${JSON.stringify(f.join('\t'))}`;
+
 async function inPool<T>(list: T[], size: number, fn: (x: T) => Promise<void>) {
 	const queue = [...list];
 	await Promise.all(Array.from({length: size}, async () => {
@@ -318,8 +366,10 @@ export class Engine {
 		}
 		const tasks = await Promise.all([...files].map(async ([id, [file, source]]) => {
 			const meta: Record<string, string> = {};
-			await runScript(file, ['meta'], 10, ([k, v = '']) => (meta[k] = v));
+			const r = await runScript(file, ['meta'], META_TIMEOUT, ([k, v = '']) => (meta[k] = v));
 			if (meta.os && !meta.os.split(' ').includes(process.platform)) return null;
+			const failed = scriptError(r, 'meta', META_TIMEOUT);
+			const metaError = failed ? `meta failed: ${failed}` : metaProblems(meta).join('; ') || undefined;
 			return {
 				id,
 				file,
@@ -334,6 +384,7 @@ export class Engine {
 				state: 'waiting',
 				notes: [],
 				items: [],
+				metaError,
 			} satisfies Task;
 		}));
 		const order = Object.keys(SECTIONS);
@@ -357,27 +408,29 @@ export class Engine {
 	}
 
 	private async scanTask(t: Task) {
+		if (t.metaError) {
+			Object.assign(t, {state: 'error', error: t.metaError});
+			return this.onChange();
+		}
 		t.state = 'scanning';
 		this.onChange();
-		const {code, stderr, timedOut} = await runScript(t.file, ['scan'], SCAN_TIMEOUT, ([kind, kb = '', rec = '', id = '', inUse = '', label = '']) => {
-			if (kind === 'item') {
-				t.items.push({
-					id,
-					label,
-					kb: kb === '-' ? null : Number(kb),
-					recommended: rec === 'yes',
-					inUse,
-					...pathInfo(id),
-					selected: false,
-					status: 'pending',
-				});
-			} else if (kind === 'note') t.notes.push(kb);
+		const seen = new Set<string>();
+		const invalid: string[] = [];
+		let n = 0;
+		const result = await runScript(t.file, ['scan'], SCAN_TIMEOUT, f => {
+			const line = scanLine(f, seen);
+			n++;
+			if (line.kind === 'item') {
+				const {kind, ...item} = line;
+				t.items.push({...item, ...pathInfo(item.id), selected: false, status: 'pending'});
+			} else if (line.kind === 'note') t.notes.push(line.text);
+			else if (line.kind === 'invalid') invalid.push(lineError(n, f, line.problem));
 		});
 		t.items.sort((a, b) => (b.kb ?? 0) - (a.kb ?? 0));
-		if (timedOut || code !== 0) {
-			t.state = 'error';
-			t.error = timedOut ? `scan exceeded ${SCAN_TIMEOUT} s` : stderr || `exit code ${code}`;
-		} else t.state = t.items.length ? 'ready' : 'empty';
+		// A scan that failed or broke the protocol may have hidden items: never selected by a level.
+		const error = scriptError(result, 'scan', SCAN_TIMEOUT) ?? (invalid.length ? invalid.join('; ') : null);
+		if (error) Object.assign(t, {state: 'error', error});
+		else t.state = t.items.length ? 'ready' : 'empty';
 		this.onChange();
 	}
 

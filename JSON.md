@@ -30,7 +30,9 @@ Scans every task; deletes nothing.
     "riskNote": "…",                    // what can go wrong; tell the user
     "command": "npm cache clean --force",
     "blockedBy": "",                    // pgrep pattern of an app whose open files are never touched
-    "error": null,                      // why the scan failed; its items may be incomplete
+    "error": null,                      // why the scan failed (non-zero exit, timeout, a line that breaks
+                                        // the protocol, as `task test` words it) or the task's meta is
+                                        // invalid (then it is not scanned); its items may be incomplete
     "notes": [],                        // remarks of the scan
     "items": [{
       "id": "@",                        // a path, "@" (the task's command) or "@<name>" (an option)

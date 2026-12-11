@@ -185,7 +185,7 @@ first: `tmpura reports --json`):
   snapshots taken before the run (they can keep deleted files until macOS removes them, usually
   within a day), measured swap growth or a drop in free space, and always the Trash, other apps'
   writes and shared copies. Pass them on in plain words, as possible causes.
-- `scanErrors[]`: tasks whose scan failed. `findings`: the analysis, in a scan-only report.
+- `scanErrors[]`: tasks whose scan failed or whose meta is invalid (an own task: `tmpura task test <file>` shows the same message). `findings`: the analysis, in a scan-only report.
 
 ## Own tasks
 

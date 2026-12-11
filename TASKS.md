@@ -29,7 +29,7 @@ A command, with the size of what it frees (`item_cmd` without a size shows `?`):
 TITLE="Yarn cache"
 RECOMMENDED=yes
 COMMAND="yarn cache clean"
-scan() { command -v yarn >/dev/null && item_cmd "$(dir_kb "$(yarn cache dir)")"; }
+scan() { command -v yarn >/dev/null || return 0; item_cmd "$(dir_kb "$(yarn cache dir)")"; }
 run_cmd() { yarn cache clean; }
 . "$TMPURA_LIB/task.sh"
 ```
@@ -68,6 +68,10 @@ run_cmd() { if [ "${1:-}" = all ]; then docker image prune -af; else docker imag
   versions that apps download or build again. Documents, downloads, projects and settings stay
   `no`, so the user reviews them.
 - **scan reads only.** It runs on every start, also in a dry run, and should finish within a minute.
+- **scan ends with exit code 0**, also when there is nothing to offer: a tool that is not installed is
+  `command -v x >/dev/null || return 0`, not `command -v x && …` (that ends with 1). Any other exit
+  code is a scan error, shown to the user and in the report, and its items are never selected by a
+  level. `tmpura task test` checks it.
 - **Paths go NUL-separated** into `sized` (`find … -print0`, `children`), so any file name works.
 - **BLOCKED_BY** names the app that uses the files; its open files are then never touched. An app
   that loads files only when it needs them keeps none open: add `BLOCKED_ALL=yes`, and while it runs

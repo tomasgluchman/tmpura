@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {MARK, makeCase, q} from './support/case.mjs';
+import {MARK, makeCase, q, reportPair, reportPath} from './support/case.mjs';
 
 /** A task file outside the task folders; it records its modes in calls/<id>.modes. body: the lines before task.sh. */
 const draft = (c, id, body) => {
@@ -198,4 +198,44 @@ test('write_task writes, tests and keeps the previous version; delete_task remov
 	assert.match(missing.error, /^no own task npm_like .*built-in tasks cannot be deleted/);
 	assert.ok(existsSync(join(c.pkg, 'tasks/npm_like.sh')), 'the built-in task is untouched');
 	assert.deepEqual(c.modes('npm_like'), [], 'no built-in task code ran');
+});
+
+test('a scan that fails after task.sh helpers is a scan error in a headless run, its report and task test', async t => {
+	const c = makeCase(t);
+	c.task('broken', {scan: 'children "$IN" | sized; ls "$IN/missing" >/dev/null'});
+	c.input('broken', 'item');
+	const r = await c.tmpura(['--headless']);
+	assert.equal(r.code, 1, r.stdout);
+	const report = reportPair(reportPath(r.stdout));
+	assert.deepEqual(report.scanErrors.map(e => e.task), ['broken']);
+	assert.match(report.scanErrors[0].error, /missing/);
+	const {code, doc} = await taskTest(c, join(c.pkg, 'tasks/broken.sh'));
+	assert.equal(code, 1);
+	assert.match(doc.problems[0], /^scan failed: .*missing/);
+});
+
+test('tmpura and task test reject the same malformed scan lines and invalid meta with the same message', async t => {
+	const c = makeCase(t);
+	c.task('mixed', {scan: 'children "$IN" | sized; printf "item\\tbig\\tyes\\t/x\\t\\n"'});
+	c.input('mixed', 'ok');
+	writeFileSync(join(c.pkg, 'tasks/badmeta.sh'), [MARK, 'TITLE=badmeta', 'SECTION=misc', 'scan() { :; }', 'source "$TMPURA_LIB/task.sh"', ''].join('\n'));
+	const scan = await c.tmpura(['scan', '--json']);
+	const errors = Object.fromEntries(JSON.parse(scan.stdout).tasks.map(x => [x.id, x.error]));
+	assert.equal(errors.mixed, 'scan line 2: size "big" must be a number of kB or -: "item\\tbig\\tyes\\t/x\\t"');
+	assert.equal(errors.badmeta, 'meta: SECTION "misc" is not one of caches, installs, files, services');
+	assert.deepEqual((await taskTest(c, join(c.pkg, 'tasks/mixed.sh'))).doc.problems, [errors.mixed]);
+	assert.deepEqual((await taskTest(c, join(c.pkg, 'tasks/badmeta.sh'))).doc.problems, [errors.badmeta]);
+	assert.ok(!c.modes('badmeta').includes('scan'), 'a task with invalid meta is not scanned');
+});
+
+test('every built-in task passes task test with an empty HOME and only the system tools', async t => {
+	const c = makeCase(t);
+	const dir = join(c.dir, 'builtin');
+	mkdirSync(dir);
+	const repo = join(import.meta.dirname, '../tasks');
+	const files = readdirSync(repo).filter(f => f.endsWith('.sh'));
+	for (const f of files) writeFileSync(join(dir, f), readFileSync(join(repo, f)));
+	c.env.PATH = `${c.bin}:/usr/bin:/bin:/usr/sbin:/sbin`; // task.sh still adds Homebrew's folders
+	const results = await Promise.all(files.map(f => taskTest(c, join(dir, f))));
+	for (const [i, {doc}] of results.entries()) assert.deepEqual(doc.problems, [], files[i]);
 });

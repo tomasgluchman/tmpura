@@ -12,7 +12,8 @@
 #   BLOCKED_ALL   yes = while that app runs, every item counts as in use, not only the files it has open:
 #                 for apps that load files on demand. The pattern must not match the task script itself.
 #   TIMEOUT       run time limit in seconds (default 900)
-#   scan()        prints items with `sized`, `item_cmd` or `option_cmd`
+#   scan()        prints items with `sized`, `item_cmd` or `option_cmd`; exit code 0, also when the
+#                 tool is missing (`command -v x >/dev/null || return 0`), anything else is a scan error
 #   run_cmd()     runs the command behind item "@" (item_cmd), or "@<name>" with <name> as $1 (option_cmd)
 #   run_item()    handles one item (default: "@…" → run_cmd, otherwise safe_rm)
 #   needs_sudo    run_cmd helper for commands that need root (see below)
@@ -178,7 +179,7 @@ case "${1:-}" in
     ;;
   scan)
     list_open_files
-    scan || :
+    scan # its exit code is the scan's result: non-zero is a scan error
     ;;
   run)
     exec 3>&1 # needs_sudo reports through fd 3; stdout of run_item is captured
