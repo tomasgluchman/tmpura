@@ -2,7 +2,7 @@
 
 What changed for users, newest first. The version policy is in RELEASING.md.
 
-## 0.5.0 (unreleased)
+## 0.5.0
 
 ### Breaking
 
