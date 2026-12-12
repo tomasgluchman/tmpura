@@ -24,7 +24,8 @@ tmpura is in `0.x`: the CLI, and later the JSON output and the MCP tools, can st
    - `npm run skill` changes nothing (the skill matches AGENT_GUIDE.md; the tests check it too);
    - `npm run dev -- --headless --dry-run` works.
 2. Bump and tag: `npm version patch|minor -m "chore: release %s"`. This creates the version commit
-   and the annotated tag `vX.Y.Z`.
+   and the annotated tag `vX.Y.Z`; its `version` script gives `.claude-plugin/plugin.json` the same
+   version, so Claude Code plugin users get the agent guide at releases, not at every commit.
 3. Push: `git push --follow-tags`.
 4. Publish: `npm publish`. It asks for the 2FA code. `prepare` builds `dist/`, and
    `prepublishOnly` runs the typecheck and `npm test`; if either fails, nothing is published.

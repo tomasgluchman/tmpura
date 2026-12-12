@@ -13,3 +13,8 @@ test('the npm package ships the skill', () => {
 	const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 	assert.ok(pkg.files.includes('skills'));
 });
+
+test('the plugin has the version of the npm package (npm version updates it through npm run skill)', () => {
+	const version = file => JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8')).version;
+	assert.equal(version('../.claude-plugin/plugin.json'), version('../package.json'));
+});
