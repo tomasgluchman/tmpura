@@ -13,37 +13,31 @@ tmpura is in `0.x`: the CLI, and later the JSON output and the MCP tools, can st
 
 ## Steps
 
-1. Check:
-   - `main` is clean and pushed;
-   - `npm run typecheck` passes;
-   - `npm test` passes (macOS only: the tests use `lsof`, `pgrep` and the macOS log folder);
-   - `CHANGELOG.md` has a section for the new version (see Changelog below), with "Breaking" when
-     users must change something;
-   - `npm pack --dry-run` lists only `dist`, `lib`, `tasks`, `skills`, README, CHANGELOG.md,
-     TASKS.md, JSON.md, AGENT_GUIDE.md, LICENSE and `package.json`;
-   - `npm run skill` changes nothing (the skill matches AGENT_GUIDE.md; the tests check it too);
-   - `npm run dev -- --headless --dry-run` works.
-2. Bump and tag: `npm version patch|minor -m "chore: release %s"`. This creates the version commit
-   and the annotated tag `vX.Y.Z`; its `version` script gives `.claude-plugin/plugin.json` the same
-   version, so Claude Code plugin users get the agent guide at releases, not at every commit.
-3. Push: `git push --follow-tags`.
-4. Publish: `npm publish`. It asks for the 2FA code. `prepare` builds `dist/`, and
-   `prepublishOnly` runs the typecheck and `npm test`; if either fails, nothing is published.
-5. Publish the release notes: the version's section of `CHANGELOG.md`, without its heading:
+1. Write the version's section at the top of `CHANGELOG.md` under `## X.Y.Z (unreleased)` (see
+   Changelog below) and commit it on `main`.
+2. Optional checks the script does not do: `npm pack --dry-run` lists only `dist`, `lib`, `tasks`,
+   `skills`, README, CHANGELOG.md, TASKS.md, JSON.md, AGENT_GUIDE.md, LICENSE and `package.json`;
+   `npm run dev -- --headless --dry-run` works.
+3. `npm run release`. It takes the version from that heading and:
+   - prepares: checks that `main` is clean and not behind `origin/main` and that the version is newer
+     than `package.json`; runs the typecheck and `npm test` (macOS only); then makes the commit
+     `chore: release X.Y.Z` and the tag `vX.Y.Z` (version in `package.json` and
+     `.claude-plugin/plugin.json`, heading without "(unreleased)");
+   - publishes: `npm publish` (asks for the 2FA code; `prepublishOnly` runs the checks again), pushes
+     `main` and the tag, which is also the Claude Code plugin release (users get it because its
+     version changed), and creates the GitHub release with the changelog section as notes.
 
-   ```sh
-   awk '/^## X\.Y\.Z/{f=1; next} /^## /{f=0} f' CHANGELOG.md > /tmp/notes.md
-   gh release create vX.Y.Z --title vX.Y.Z --notes-file /tmp/notes.md
-   ```
+   Steps already done are skipped, so after a failure (a wrong 2FA code, no network) fix the cause and
+   run it again. `npm run release -- --prepare` stops before publishing: an agent prepares, you
+   publish.
+4. Verify: `npx tmpura@latest -h` works.
 
-6. Verify: `npm view tmpura version` shows the new version, and `npx tmpura@latest -h` works.
-
-The first release (0.1.0) already has its version in `package.json`, so it skips step 2: tag it
-with `git tag -a v0.1.0 -m 0.1.0`.
+The official Claude plugin directory, if the plugin is ever listed there, is a separate manual
+submission in Anthropic's developer portal.
 
 ## Changelog
 
-`CHANGELOG.md` ships in the package and is the source of the GitHub release notes. Before the version
-bump, turn its `X.Y.Z (unreleased)` heading into `X.Y.Z` and check it against the `feat`, `fix` and
-`perf` commits since the previous tag (`git log --format='- %s' vPREV..HEAD`). Write it for users:
+`CHANGELOG.md` ships in the package and is the source of the GitHub release notes. Check the new
+section against the `feat`, `fix` and `perf` commits since the previous tag
+(`git log --format='- %s' vPREV..HEAD`). Write it for users:
 what changed for them, and under "Breaking" what they must change.

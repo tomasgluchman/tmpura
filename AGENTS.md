@@ -14,5 +14,9 @@ frontmatter, and a test fails when they differ.
   (a fix, a feature, a new safeguard) comes with tests in `test/` that fail without it; a refactor
   keeps the existing tests passing. Cases and fixture tasks: `test/support/case.mjs`. A change that
   tests cannot reach (Ink rendering, a built-in task on a live machine) names its manual check instead.
+- **Releasing**, when the user asks: write the version's section at the top of CHANGELOG.md as
+  `## X.Y.Z (unreleased)` ([RELEASING.md](RELEASING.md): versions, what to write), commit it, and run
+  `npm run release -- --prepare`. Publishing and pushing are the user's: they run `npm run release`,
+  which asks for the npm 2FA code.
 - The task protocol, variables and helpers are documented in `lib/task.sh`; keep that header in
   step when you change them.
