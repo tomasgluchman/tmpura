@@ -39,7 +39,8 @@ What changed for users, newest first. The version policy is in RELEASING.md.
 - Time Machine local snapshots: the dashboard says before a run that they will keep what it deletes,
   and `T` adds thinning them, which then runs last.
 - The agent guide as an Agent Skill and a Claude Code plugin (`/plugin marketplace add
-  tomasgluchman/tmpura`), with suggested permission rules (README: Agents).
+  tomasgluchman/tmpura`), with suggested permission rules (README: Agents). The plugin updates with
+  each tmpura release, so its guide matches the tmpura you install.
 - Every built-in task has a risk note. Tasks can set `BLOCKED_ALL=yes` and use `skip_item` (TASKS.md).
 - An own task written through the task tools is tested first and activated only when it passes.
 
