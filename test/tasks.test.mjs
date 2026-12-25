@@ -241,6 +241,24 @@ test('every built-in task passes task test with an empty HOME and only the syste
 	for (const [i, {doc}] of results.entries()) assert.deepEqual(doc.problems, [], files[i]);
 });
 
+test('cache_vscode offers the downloaded extension packages, not the installed extensions or settings', async t => {
+	const c = makeCase(t);
+	c.builtIn('cache_vscode');
+	c.stub('pgrep', 'exit 1'); // VS Code is not running
+	const code = join(c.home, 'Library/Application Support/Code');
+	const file = (dir, name) => {
+		mkdirSync(dir, {recursive: true});
+		writeFileSync(join(dir, name), 'x');
+		return join(dir, name);
+	};
+	const cached = [file(join(code, 'Cache'), 'data'), file(join(code, 'CachedData'), 'abc'), file(join(code, 'CachedExtensionVSIXs'), 'pub.ext-1.0.0')];
+	file(join(code, 'User'), 'settings.json');
+	file(join(c.home, '.vscode/extensions/pub.ext-1.0.0'), 'package.json');
+	const {doc} = await taskTest(c, join(c.pkg, 'tasks/cache_vscode.sh'));
+	assert.deepEqual(doc.problems, []);
+	assert.deepEqual(doc.scan.items.map(i => i.id).sort(), cached.sort());
+});
+
 test('every built-in task has a risk note (meta riskNote)', () => {
 	const repo = join(import.meta.dirname, '..');
 	const missing = readdirSync(join(repo, 'tasks')).filter(f => f.endsWith('.sh')).filter(f => {
