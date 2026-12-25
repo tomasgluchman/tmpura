@@ -121,9 +121,14 @@ AGENT_GUIDE.md.
 
 **Cleanup** runs tasks, grouped into four sections:
 
-- **Caches & logs:** npm, pip, uv, bun, Go, VS Code, Claude, Google and Adobe caches, old logs.
-- **Installations:** old Homebrew versions and downloads, unused Docker images, old CLI versions,
-  leftover Chrome copies, `node_modules` in projects untouched for 90+ days.
+- **Caches & logs:** package managers in one task (npm, npx, pnpm, Yarn, pip, uv, bun, Deno, Go, Cargo,
+  Gradle, CocoaPods; Maven, Go modules and Yarn 2+ to review), VS Code, Claude, Google and Adobe caches,
+  old logs.
+- **Installations:** old Homebrew versions and downloads, old CLI versions, leftover Chrome copies,
+  `node_modules` in projects untouched for 90+ days, Docker (leftover images, build cache), Xcode (build data,
+  old device support, unavailable simulators), old test browsers (Playwright, Puppeteer, Cypress).
+- **Installations to pick by hand:** old Docker images and stopped containers, old Node, Python and Rust
+  versions, AI models (Ollama, Hugging Face, LM Studio). See [Levels and options](#levels-and-options).
 - **Files:** the Trash, old items in Downloads (moved to the Trash), Time Machine local snapshots.
 - **System services:** restarting the Dock, Finder, menu bar, audio, Bluetooth and others, for when
   they misbehave.
@@ -136,8 +141,8 @@ password: a command that needs root runs only if `sudo` works without one, other
 it, with a warning, for you to run.
 
 **Analysis** only shows findings and never changes anything: apps to quit or restart to free space, disk and memory use, heavy processes,
-pending updates (macOS, Homebrew), third-party background items, developer leftovers (Xcode DerivedData, iOS
-simulators, Docker), virtual machines with their size and last use (UTM, Parallels, VMware Fusion, Docker
+pending updates (macOS, Homebrew), third-party background items, developer leftovers (iOS
+simulators, Docker images in use and volumes), virtual machines with their size and last use (UTM, Parallels, VMware Fusion, Docker
 Desktop, Lima and Colima, Tart, Android emulators, Vagrant boxes, the Claude Cowork VM) and the largest
 folders and files. Each finding says how to reclaim the space, and `Enter` copies its command or path.
 
@@ -147,7 +152,11 @@ folders and files. Each finding says how to reclaim the space, and `Enter` copie
 |---|---|---|---|
 | None | `Ctrl+N` | `--level none` | nothing; headless only scans and analyzes |
 | Recommended | `Ctrl+R` | `--run --level recommended` (default) | harmless items: caches, temp files, old versions. Selected after every scan. |
-| All | `Ctrl+A` | `--run --level all` | everything, including items to review first and options |
+| All | `Ctrl+A` | `--run --level all` | also items to review first and options, but nothing marked *careful* |
+
+**Careful** items are gone for good or slow to get back: AI models, language versions, old Docker images and
+stopped containers. No level selects them. Open the task with `Enter`, read why each one may be safe to clean
+and what you lose, and select it by hand; the confirmation names them again.
 
 **Options** are deeper or forced variants of a task, shown as `└ [ ] also …` rows under it: for
 example Homebrew "all downloads and every old version" (`--prune=all`), Homebrew "uninstall <formula>, a
@@ -162,7 +171,9 @@ recommended level never selects them; `All` does. Check the selection before you
 | everywhere | `Tab` | switch Cleanup / Analysis |
 | | `r` | scan and analyze again |
 | | `q`, `Ctrl+C` | quit |
-| task list | `↑` `↓` `PgUp` `PgDn` | move |
+| all lists | `↑` `↓` `PgUp` `PgDn` `Home` `End` | move |
+| task list | `n` / `p` | next / previous section |
+| | `h` | show or hide tasks with nothing to clean |
 | | `space`, `x` | select the task or option |
 | | `Enter`, `→` | open the task's items |
 | | `Ctrl+A` / `Ctrl+R` / `Ctrl+N` | select all / recommended / none |
@@ -177,7 +188,8 @@ recommended level never selects them; `All` does. Check the selection before you
 | while running | `↑` `↓` `PgUp` `PgDn` | scroll the log |
 | | `Esc`, `Ctrl+C` | stop after the current item (confirm with `Enter`) |
 | after the run | `←` `→`, `Enter` | `OK` (back to the list) or `Open report` |
-| Analysis | `↑` `↓`, `Enter` | move, copy the command or path |
+| Analysis | `→` `←` (or `n` / `p`) | next / previous finding |
+| | `↑` `↓`, `Enter` | move, copy the command or path |
 
 `Ctrl+Enter` and `Cmd+Enter` also run, in terminals with the kitty keyboard protocol (Ghostty, kitty,
 WezTerm, iTerm2 with the setting on).

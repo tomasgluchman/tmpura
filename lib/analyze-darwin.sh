@@ -112,8 +112,6 @@ dev_dir() { # <title> <path> <explanation> <command>
   cmd "$4"
   printf '%s %s\n' "$kb" "$2" | size_rows
 }
-dev_dir "Xcode DerivedData" "$HOME/Library/Developer/Xcode/DerivedData" \
-  "Build products; Xcode rebuilds them." "rm -rf ~/Library/Developer/Xcode/DerivedData/*"
 dev_dir "iOS simulators" "$HOME/Library/Developer/CoreSimulator/Devices" \
   "Simulators for runtimes that are no longer installed can go." "xcrun simctl delete unavailable"
 dev_dir "iPhone/iPad backups" "$HOME/Library/Application Support/MobileSync/Backup" \
@@ -121,10 +119,18 @@ dev_dir "iPhone/iPad backups" "$HOME/Library/Application Support/MobileSync/Back
 
 if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
   block info "Docker disk usage"
-  text "Unused images, containers and build cache can be removed."
-  cmd "docker system prune"
+  text "The Docker cleanup task offers what no container uses. Images in use and volumes are only listed here: a volume can hold a database, and nothing brings it back. Enter copies a command that shows the details."
+  cmd "docker system df -v"
   docker system df --format '{{.Type}}\t{{.Size}}\t{{.Reclaimable}}' 2>/dev/null |
     while IFS=$'\t' read -r type size reclaim; do printf 'row\t%-14s %10s, reclaimable %s\tdocker system df\n' "$type" "$size" "$reclaim"; done
+  docker ps -a --format '{{.Image}}\t{{.Names}}\t{{.State}}' 2>/dev/null | sort |
+    while IFS=$'\t' read -r image name state; do
+      printf 'row\timage %s, used by %s (%s)\tdocker image inspect %s\n' "$image" "$name" "$state" "$image"
+    done
+  docker system df -v --format '{{range .Volumes}}{{.Name}} {{.Links}} {{.Size}}{{println}}{{end}}' 2>/dev/null |
+    while read -r name links size; do
+      [ -n "$name" ] && printf 'row\tvolume %s, %s, used by %s container(s)\tdocker volume inspect %s\n' "$name" "$size" "$links" "$name"
+    done
 fi
 
 # ---------- virtual machines ----------
