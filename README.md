@@ -122,8 +122,8 @@ AGENT_GUIDE.md.
 **Cleanup** runs tasks, grouped into four sections:
 
 - **Caches & logs:** npm, pip, uv, bun, Go, VS Code, Claude, Google and Adobe caches, old logs.
-- **Installations:** old Homebrew versions and downloads, old CLI versions, leftover Chrome copies,
-  `node_modules` in projects untouched for 90+ days.
+- **Installations:** old Homebrew versions and downloads, unused Docker images, old CLI versions,
+  leftover Chrome copies, `node_modules` in projects untouched for 90+ days.
 - **Files:** the Trash, old items in Downloads (moved to the Trash), Time Machine local snapshots.
 - **System services:** restarting the Dock, Finder, menu bar, audio, Bluetooth and others, for when
   they misbehave.
