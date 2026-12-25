@@ -102,7 +102,7 @@ export function select(engine: Engine, wanted: Wanted[], fromPlan: boolean): Ite
 			: fromPlan && (w.inode ?? null) !== item.inode ? 'changed since plan: another file or folder is in its place'
 			: '';
 		if (!item) {
-			item = {id: w.id, label: w.name ?? '', kb: w.expectedKb ?? null, recommended: false, inUse: '', created: null, inode: null, mtime: null, selected: false, status: 'pending'};
+			item = {id: w.id, label: w.name ?? '', kb: w.expectedKb ?? null, recommended: false, manual: false, detail: '', inUse: '', created: null, inode: null, mtime: null, selected: false, status: 'pending'};
 			task.items.push(item);
 			items.get(task)!.set(w.id, item);
 		}

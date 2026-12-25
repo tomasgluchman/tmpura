@@ -21,24 +21,28 @@ Scans every task; deletes nothing.
   "system": {"os": "macOS 15.1 (Darwin 24.1.0)", "platform": "darwin", "arch": "arm64", "cpu": "Apple M3 Pro", "ramGb": 36},
   "freeKb": 16937276,
   "tasks": [{
-    "id": "npm_cache",                  // file name without .sh; use it in selections
-    "file": "/…/tasks/npm_cache.sh",
+    "id": "brew_cleanup",                  // file name without .sh; use it in selections
+    "file": "/…/tasks/brew_cleanup.sh",
     "source": "built-in",               // or "user" (your task folder, tmpura -h)
-    "title": "npm cache",
-    "section": "caches",                // caches | installs | files | services
+    "title": "Homebrew: old versions and downloads",
+    "section": "installs",              // caches | installs | files | services
     "recommended": true,                // the task is harmless to run (caches, temp files, old versions)
     "riskNote": "…",                    // what can go wrong; tell the user
-    "command": "npm cache clean --force",
+    "command": "brew cleanup --prune=30",
     "blockedBy": "",                    // pgrep pattern of an app whose open files are never touched
     "error": null,                      // why the scan failed (non-zero exit, timeout, a line that breaks
                                         // the protocol, as `task test` words it) or the task's meta is
                                         // invalid (then it is not scanned); its items may be incomplete
     "notes": [],                        // remarks of the scan
     "items": [{
-      "id": "@",                        // a path, "@" (the task's command) or "@<name>" (an option)
+      "id": "@",                        // a path, "@" (the task's command), "@@<name>" (one
+                                        // of several commands in the task) or "@<name>" (an option)
       "label": "",                      // shown instead of the id, if set
       "kb": 1048576,
       "recommended": true,
+      "manual": false,                  // gone for good or slow to get back: no level selects it, only
+                                        // the user, by name
+      "detail": "",                     // why it may be safe to clean and what is lost, if the task says
       "inUse": null,                    // name of the app that has it open: it will not be cleaned
       "option": false                   // an optional extra command, never selected with its task
     }]
@@ -62,7 +66,7 @@ Scans every task; deletes nothing.
 ```
 
 The level `recommended` takes the recommended items that are not in use and not options, from
-tasks whose scan did not fail; `all` takes every item that is not in use.
+tasks whose scan did not fail; `all` takes every item that is not in use and not `manual`.
 
 ## `tmpura analyze --json`
 
@@ -93,7 +97,7 @@ advice needs a scan: it is in `scan --json`, and the first finding of a scan-onl
 A JSON array of items from the scan, read from a file or stdin (`-`):
 
 ```json
-[{"task": "npm_cache", "id": "@"}, {"task": "downloads_old", "id": "/Users/me/Downloads/old.dmg"}]
+[{"task": "brew_cleanup", "id": "@"}, {"task": "downloads_old", "id": "/Users/me/Downloads/old.dmg"}]
 ```
 
 The dry run deletes nothing and writes a report and a plan. An item the scan does not find or that
@@ -166,7 +170,7 @@ no plan and no log.
   "scanErrors": [{"task": "…", "title": "…", "error": "…"}],
   "findings": null,                     // scan-only: the analysis findings, as in analyze
   "items": [{
-    "task": "npm_cache", "taskTitle": "npm cache", "id": "@", "name": "npm cache clean --force",
+    "task": "brew_cleanup", "taskTitle": "Homebrew: old versions and downloads", "id": "@", "name": "brew cleanup --prune=30",
     "status": "ok",                     // ok (dry run: would be cleaned) | failed | skipped | interrupted
                                         // (the task ended during the item: it may be partly cleaned,
                                         // running it again is safe) | found (scan-only)
@@ -174,7 +178,7 @@ no plan and no log.
     "expectedKb": 1048576,              // size from the scan
     "freedKb": 1040000,                 // change of free space while it ran; null if it did not run.
                                         // Noisy (other writes, snapshots): not what the item freed
-    "recommended": true, "riskNote": "…"
+    "recommended": true, "manual": false, "detail": "", "riskNote": "…"   // as in scan
   }],
   "log": ["== cleanup ==", "…"]
 }
@@ -214,9 +218,9 @@ Every task file, built-in and own. Runs no task code.
   "schema": 1, "kind": "tasks", "tmpura": "0.4.0", "host": "mac.local",
   "dirs": {"builtIn": "/…/tasks", "user": "/Users/me/.config/tmpura/tasks"},
   "tasks": [{
-    "id": "npm_cache", "source": "built-in", "file": "/…/tasks/npm_cache.sh",
+    "id": "brew_cleanup", "source": "built-in", "file": "/…/tasks/brew_cleanup.sh",
     "overrides": null,                  // own task: the built-in task it replaces
-    "overriddenBy": "/Users/me/.config/tmpura/tasks/npm_cache.sh"   // built-in task: the own task that replaces it
+    "overriddenBy": "/Users/me/.config/tmpura/tasks/brew_cleanup.sh"   // built-in task: the own task that replaces it
   }]
 }
 ```
@@ -239,7 +243,7 @@ code `0` when `ok`, `1` when there are problems.
                                         // null when the syntax check failed
   "scan": {                             // null when meta failed or the task is for another OS
     "ok": false, "error": null,         // error: the scan's exit code or error output
-    "items": [{"id": "@", "label": "", "kb": 1024, "recommended": true, "inUse": null, "option": false}],
+    "items": [{"id": "@", "label": "", "kb": 1024, "recommended": true, "manual": false, "detail": "", "inUse": null, "option": false}],
     "notes": [],
     "restart": [],                      // on_restart lines: {"kb", "exact", "text"}
     "invalidLines": [{"line": 2, "text": "item\t12\tmaybe\t/Users/me/x\t", "problem": "recommended \"maybe\" must be yes or no"}]

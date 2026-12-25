@@ -89,11 +89,11 @@ test('task test names every invalid protocol line and invalid meta', async t => 
 	]);
 	assert.deepEqual(doc.scan.invalidLines.map(l => [l.line, l.problem]), [
 		[1, 'not an item, note or restart line: print other output to stderr'],
-		[2, 'recommended "maybe" must be yes or no'],
+		[2, 'recommended "maybe" must be yes, no or manual'],
 		[3, 'size "big" must be a number of kB or -'],
-		[4, 'item id "relative/path" must be an absolute path, @ or @<name>'],
+		[4, 'item id "relative/path" must be an absolute path, @, @@<name> or @<name>'],
 		[5, `item id "${dotted}" must not contain ..`],
-		[6, 'an item line has 5 or 6 tab-separated fields, this one has 4'],
+		[6, 'an item line has 5 to 7 tab-separated fields, this one has 4'],
 		[8, `item id "${a}" is listed twice`],
 	]);
 	assert.deepEqual(doc.scan.items.map(i => i.id), [a], 'line 7 is the one valid item');

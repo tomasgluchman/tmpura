@@ -76,7 +76,7 @@ const taskJson = (t: Task) => ({
 	blockedBy: t.blockedBy,
 	error: t.error ?? null,
 	notes: t.notes,
-	items: t.items.map(i => ({id: i.id, label: i.label, kb: i.kb, recommended: i.recommended, inUse: i.inUse || null, option: isOption(i)})),
+	items: t.items.map(i => ({id: i.id, label: i.label, kb: i.kb, recommended: i.recommended, manual: i.manual, detail: i.detail, inUse: i.inUse || null, option: isOption(i)})),
 });
 
 async function scan(json: boolean) {
@@ -241,7 +241,7 @@ async function taskTest(file: string, json: boolean) {
 			`  syntax  ${t.syntax.ok ? 'ok' : 'failed'}`,
 			...(t.meta ? [`  meta    ${t.meta.ok ? `"${v.title}", section ${v.section}, recommended ${v.recommended}` : 'failed'}`] : []),
 			...(t.scan ? [`  scan    ${t.scan.error ? 'failed' : `${t.scan.items.length} item(s), ~${humanKb(kb)}`}${t.scan.notes.length ? `, ${t.scan.notes.length} note(s)` : ''}`] : []),
-			...(t.scan?.items ?? []).map(i => `            ${humanKb(i.kb).padStart(8)}  ${i.label || (i.id === '@' && v.command) || i.id}${i.recommended ? '  (recommended)' : ''}${i.inUse ? `  (in use by ${i.inUse})` : ''}`),
+			...(t.scan?.items ?? []).map(i => `            ${humanKb(i.kb).padStart(8)}  ${i.label || (i.id === '@' && v.command) || i.id}${i.recommended ? '  (recommended)' : i.manual ? '  (careful: only by hand)' : ''}${i.inUse ? `  (in use by ${i.inUse})` : ''}${i.detail ? `\n                      ${i.detail}` : ''}`),
 			...(t.scan?.restart ?? []).map(r => `            on restart: ${r.exact ? '' : '~'}${humanKb(r.kb)}  ${r.text}`),
 			...(t.scan?.notes ?? []).map(n => `            note: ${n}`),
 			...t.warnings.map(w => `  · ${w}`),

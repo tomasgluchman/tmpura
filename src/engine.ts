@@ -23,10 +23,12 @@ export type Level = 'none' | 'recommended' | 'all';
 export const LEVELS: Level[] = ['none', 'recommended', 'all'];
 
 export interface Item {
-	id: string; // path, package name, "@" (the task's command) or "@<name>" (an optional extra command)
+	id: string; // path, "@" (the task's command), "@@<name>" (one of its commands) or "@<name>" (an optional extra command)
 	label: string; // shown instead of the id ('' = the id or the task's command)
 	kb: number | null; // null = unknown size
 	recommended: boolean;
+	manual: boolean; // gone for good or slow to get back: no level selects it, only the user, one by one
+	detail: string; // why it may be safe to clean and what is lost, '' = see the task's risk note
 	inUse: string; // name of the app that has it open, '' = free
 	created: number | null; // ms, for paths only
 	inode: string | null; // "<device>:<inode>" at the scan, for paths only: the run skips a path that has another one now
@@ -105,7 +107,7 @@ export const freeKb = () => {
 };
 
 /** An optional extra command of a task ("also: …"): never selected with its task, only on its own. */
-export const isOption = (i: Item) => i.id.startsWith('@') && i.id !== '@';
+export const isOption = (i: {id: string}) => /^@[^@]/.test(i.id);
 export const itemName = (t: Task, i: Item) => i.label || (i.id === '@' ? t.command || t.title : i.id);
 export const signedKb = (kb: number) => (kb < 0 ? `−${humanKb(-kb)}` : `+${humanKb(kb)}`);
 
@@ -221,7 +223,7 @@ export function metaProblems(v: Record<string, string>) {
 }
 
 export type ScanLine =
-	| {kind: 'item'; id: string; label: string; kb: number | null; recommended: boolean; inUse: string}
+	| {kind: 'item'; id: string; label: string; kb: number | null; recommended: boolean; manual: boolean; detail: string; inUse: string}
 	| {kind: 'note'; text: string}
 	| {kind: 'restart'; kb: number; exact: boolean; text: string}
 	| {kind: 'blank'}
@@ -239,15 +241,15 @@ export function scanLine(f: string[], seen: Set<string>): ScanLine {
 			: invalid('a restart line is restart<TAB><kB><TAB><exact|rough><TAB><text>');
 	}
 	if (f[0] !== 'item') return invalid('not an item, note or restart line: print other output to stderr');
-	if (f.length < 5 || f.length > 6) return invalid(`an item line has 5 or 6 tab-separated fields, this one has ${f.length}`);
-	const [, kb, rec, id, inUse, label = ''] = f;
+	if (f.length < 5 || f.length > 7) return invalid(`an item line has 5 to 7 tab-separated fields, this one has ${f.length}`);
+	const [, kb, rec, id, inUse, label = '', detail = ''] = f;
 	if (!/^(\d+|-)$/.test(kb)) return invalid(`size "${kb}" must be a number of kB or -`);
-	if (rec !== 'yes' && rec !== 'no') return invalid(`recommended "${rec}" must be yes or no`);
-	if (!id.startsWith('/') && !id.startsWith('@')) return invalid(`item id "${id}" must be an absolute path, @ or @<name>`);
+	if (rec !== 'yes' && rec !== 'no' && rec !== 'manual') return invalid(`recommended "${rec}" must be yes, no or manual`);
+	if (!id.startsWith('/') && !id.startsWith('@')) return invalid(`item id "${id}" must be an absolute path, @, @@<name> or @<name>`);
 	if (id.startsWith('/') && id.split('/').includes('..')) return invalid(`item id "${id}" must not contain ..`);
 	if (seen.has(id)) return invalid(`item id "${id}" is listed twice`);
 	seen.add(id);
-	return {kind: 'item', id, label, kb: kb === '-' ? null : Number(kb), recommended: rec === 'yes', inUse};
+	return {kind: 'item', id, label, kb: kb === '-' ? null : Number(kb), recommended: rec === 'yes', manual: rec === 'manual', detail, inUse};
 }
 
 /** The message for an invalid scan line (line counts from 1). */
@@ -490,11 +492,11 @@ export class Engine {
 
 	selectable = (i: Item) => !i.inUse && i.status === 'pending';
 
-	/** Selects every free item up to the level, deselects the rest. */
+	/** Selects every free item up to the level, deselects the rest. Manual items are never selected by a level. */
 	select(level: Level) {
 		for (const t of this.tasks)
 			// Items of a failed scan can still be selected by hand, never by a level.
-			for (const i of t.items) i.selected = this.selectable(i) && t.state !== 'error' && (level === 'all' || (level === 'recommended' && i.recommended));
+			for (const i of t.items) i.selected = this.selectable(i) && t.state !== 'error' && !i.manual && (level === 'all' || (level === 'recommended' && i.recommended));
 		this.onChange();
 	}
 
@@ -719,6 +721,8 @@ export class Engine {
 				expectedKb: i.kb,
 				freedKb: i.freedKb ?? null,
 				recommended: i.recommended,
+				manual: i.manual,
+				detail: i.detail,
 				riskNote: t.riskNote,
 			};
 		});
@@ -808,7 +812,7 @@ export class Engine {
 			...byTask.flatMap(t => [
 				`${t.title} [${t.id}]${t.riskNote ? `, risk: ${t.riskNote}` : ''}`,
 				...entries.filter(e => e.task === t.id).map(e =>
-					`  ${word[e.status].padEnd(11)} ${humanKb(e.expectedKb).padStart(8)}  ${e.name}${e.reason ? `: ${e.reason}` : ''}`),
+					`  ${word[e.status].padEnd(11)} ${humanKb(e.expectedKb).padStart(8)}  ${e.name}${e.reason ? `: ${e.reason}` : ''}${e.detail ? ` (${e.detail})` : ''}`),
 			]),
 			...(scanOnly ? [] : ['', 'Log', '---', ...this.runLog]),
 			'',
@@ -818,7 +822,7 @@ export class Engine {
 			const expires = new Date(finished.getTime() + PLAN_HOURS * 3600 * 1000);
 			const planItems = items.filter(i => i.status === 'ok').map(i => {
 				const t = taskOf(i);
-				return {task: t.id, id: i.id, name: itemName(t, i), expectedKb: i.kb, recommended: i.recommended, riskNote: t.riskNote, inode: i.inode, mtime: i.mtime === null ? null : new Date(i.mtime).toISOString()};
+				return {task: t.id, id: i.id, name: itemName(t, i), expectedKb: i.kb, recommended: i.recommended, manual: i.manual, detail: i.detail, riskNote: t.riskNote, inode: i.inode, mtime: i.mtime === null ? null : new Date(i.mtime).toISOString()};
 			});
 			// The code that will run the items: clean --plan refuses the plan when it changed.
 			const tasks = Object.fromEntries([...new Set(planItems.map(i => i.task))].map(id => {

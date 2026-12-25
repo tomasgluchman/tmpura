@@ -2,7 +2,7 @@
 
 A task is one bash file. tmpura loads every `*.sh` file in your task folder when it starts, next to
 the built-in tasks: there is nothing to register. The folder is outside the package, so updates
-never touch your tasks. A file named like a built-in task (e.g. `npm_cache.sh`) replaces it.
+never touch your tasks. A file named like a built-in task (e.g. `brew_cleanup.sh`) replaces it.
 
 `tmpura -h` prints the paths: your task folder (`~/.config/tmpura/tasks/`, unless `tasksDir` in the
 config file `~/.config/tmpura/config.json` names another one; see the README), the shared base
@@ -45,6 +45,21 @@ scan() { children "$HOME/Library/Application Support/Slack/Cache" | sized; }
 . "$TMPURA_LIB/task.sh"
 ```
 
+Several related things in one task: each is an item with a name, a mark and a reason, listed with `Enter`:
+
+```sh
+#!/bin/bash
+TITLE="Yarn and Cypress"
+RECOMMENDED=yes
+CYPRESS="$HOME/Library/Caches/Cypress/9.7.0"
+scan() {
+  member_cmd yarn "Yarn cache" "$(dir_kb "$HOME/Library/Caches/Yarn")" yes
+  member_path "$CYPRESS" "Cypress 9.7.0" manual "no project uses it; back with: npx cypress install"
+}
+run_cmd() { case "$1" in yarn) yarn cache clean ;; esac; }
+. "$TMPURA_LIB/task.sh"
+```
+
 A command with an option, a deeper clean shown as `└ [ ] also …` and run only when selected:
 
 ```sh
@@ -67,6 +82,12 @@ run_cmd() { if [ "${1:-}" = all ]; then docker image prune -af; else docker imag
 - **RECOMMENDED=yes** marks things that are harmless to delete: caches, temp files and old
   versions that apps download or build again. Documents, downloads, projects and settings stay
   `no`, so the user reviews them.
+- **One row per topic.** Put related things into one task with `member_cmd <name> <label> <kB|-> <mark>
+  [detail] [in use by]` (runs `run_cmd <name>`) and `member_path <path> <label> <mark> [detail] [in use by]`,
+  instead of adding a task for each tool.
+- **Marks of a member:** `yes` = recommended, `no` = review first, `manual` = gone for good or slow to get
+  back. No level selects a `manual` item, not even `all`. Its detail must say why it may be safe to clean, what
+  is lost and how to get it back. Check in the run again what the scan relied on (`skip_item`).
 - **scan reads only.** It runs on every start, also in a dry run, and should finish within a minute.
 - **scan ends with exit code 0**, also when there is nothing to offer: a tool that is not installed is
   `command -v x >/dev/null || return 0`, not `command -v x && …` (that ends with 1). Any other exit

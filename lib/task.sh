@@ -15,14 +15,15 @@
 #   scan()        prints items with `sized`, `item_cmd` or `option_cmd`; exit code 0, also when the
 #                 tool is missing (`command -v x >/dev/null || return 0`), anything else is a scan error
 #                 For what the BLOCKED_BY app removes itself when it starts, pipe the paths into `on_restart`.
-#   run_cmd()     runs the command behind item "@" (item_cmd), or "@<name>" with <name> as $1 (option_cmd)
+#   run_cmd()     runs the command behind item "@" (item_cmd), or "@@<name>" (member_cmd) or "@<name>"
+#                 (option_cmd) with <name> as $1
 #   run_item()    handles one item (default: "@…" → run_cmd, otherwise safe_rm)
 #   needs_sudo    run_cmd helper for commands that need root (see below)
 #   skip_item     run_item/run_cmd helper: ends the item as skipped, not failed (see below)
 #
 # Protocol, tab-separated lines:
 #   <task> meta  → <key>\t<value>
-#   <task> scan  → item\t<kB|->\t<yes|no>\t<id>\t<in use by>[\t<label>] · note\t<text>
+#   <task> scan  → item\t<kB|->\t<yes|no|manual>\t<id>\t<in use by>[\t<label>[\t<detail>]] · note\t<text>
 #                · restart\t<kB>\t<exact|rough>\t<text> (printed by on_restart)
 #   <task> run   ← item ids separated by NUL on stdin
 #                → start\t<id> · ok\t<id> · err\t<id>\t<text> · skip\t<id>\t<reason>
@@ -110,6 +111,26 @@ item_cmd() { # [kB]
   printf 'item\t%s\t%s\t@\t%s\n' "${1:--}" "$RECOMMENDED" "$use"
 }
 
+# One line of text for a label or detail.
+line() { printf '%s' "$*" | tr '\t\r\n' '   '; }
+
+# For a task that groups several things: each is an item of its own, listed inside the task (Enter) and
+# selected with it. yes = recommended, no = review, manual = gone for good or slow to get back: no level
+# selects it, the user picks it by hand. detail: why it may be safe to clean and what is lost.
+# in use by: names what uses it now; run_cmd and run_item must check that again.
+member_cmd() { # <name> <label> <kB|-> <yes|no|manual> [detail] [in use by] — runs run_cmd <name>
+  [ "$3" = 0 ] && return 0
+  local use=${6:-}; [ -z "$use" ] && in_use @ && use=$BLOCKED_NAME
+  printf 'item\t%s\t%s\t@@%s\t%s\t%s\t%s\n' "$3" "$4" "$1" "$use" "$(line "$2")" "$(line "${5:-}")"
+}
+member_path() { # <path> <label> <yes|no|manual> [detail] [in use by]
+  local use=${5:-}
+  case "$1" in *$'\n'*|*$'\t'*|*$'\r'*) return 0 ;; esac
+  [ -e "$1" ] || return 0
+  [ -z "$use" ] && in_use "$1" && use=$BLOCKED_NAME
+  printf 'item\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(dir_kb "$1")" "$3" "$1" "$use" "$(line "$2")" "$(line "${4:-}")"
+}
+
 # Optional extra command, shown under the task as "also: <label>" and never selected by the recommended
 # level: something you want only sometimes (a deeper clean, a forced one). Runs run_cmd <name>.
 option_cmd() { # <name> <label> [kB]
@@ -180,7 +201,7 @@ hot() { # <process>...
   return 1
 }
 
-declare -F run_item >/dev/null || run_item() { if [ "${1:0:1}" = @ ]; then run_cmd "${1#@}"; else safe_rm "$1"; fi; }
+declare -F run_item >/dev/null || run_item() { if [ "${1:0:1}" = @ ]; then set -- "${1#@}"; run_cmd "${1#@}"; else safe_rm "$1"; fi; }
 
 # ---------- protocol ----------
 

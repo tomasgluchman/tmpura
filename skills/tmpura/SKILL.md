@@ -50,7 +50,7 @@ before you install it with `npm install -g tmpura`.
    taken from the scan's `tasks[].id` and `tasks[].items[].id`, and make a plan:
 
    ```sh
-   echo '[{"task": "npm_cache", "id": "@"}, {"task": "uv_cache", "id": "@"}]' \
+   echo '[{"task": "package_managers", "id": "@@npm"}, {"task": "package_managers", "id": "@@uv"}]' \
      | tmpura clean --select - --dry-run --json
    ```
 
@@ -122,9 +122,16 @@ the JSON on stdout.
 - `riskNote`: what the user loses or notices, for the whole task (it may also describe the task's
   options). Pass on the part that applies to the items you propose. Empty means nothing beyond the
   deleted data, which for a recommended item is recreated when needed.
-- `items[].id`: a path, `@` (the task's `command`) or `@<name>` (an **option**, `option: true`: a
+- `manual` (item): gone for good or slow to get back (AI models, language versions, old Docker images,
+  stopped containers). No level selects it. Offer such items only when the user asks for more space or for
+  that topic: one by one, by name, each with its `detail`, and select only those the user named. Never
+  take "yes, clean up" as a yes for them.
+- `items[].detail`: why the item may be safe to clean, what is lost and how to get it back. Always show it for
+  a `manual` item; one that starts with `NEEDED` names a project that uses it: advise against it.
+- `items[].id`: a path, `@` (the task's `command`), `@@<name>` (one of several commands a task groups,
+  e.g. one package manager) or `@<name>` (an **option**, `option: true`: a
   deeper or forced variant, e.g. every old Homebrew version). `items[].label`, when not empty, is the
-  text to show instead of the id (options always have one). A command (`@`, `@<name>`) acts on what
+  text to show instead of the id (options always have one). A command (`@`, `@@<name>`, `@<name>`) acts on what
   exists when it runs, so approving `brew cleanup` approves whatever it cleans then; say so. Where a
   scan finds separate targets, each is its own option (Homebrew: `@uninstall:<formula>`), and a plan
   runs only the ones it names.
@@ -143,7 +150,7 @@ the JSON on stdout.
 - `estimate.recommended` and `estimate.all`: items and kB at each level; `unknownSize` counts the
   items of unknown size. `recommended` takes the recommended items that are not in use and not
   options, from tasks whose scan did not fail (services included, when they offer an item); `all`
-  every item that is not in use.
+  every item that is not in use and not `manual`.
 
 - `restart`: apps that hold space until they close, outside the estimate. `quit-and-clean`: the user quits
   the app, then you scan and clean again. `restart`: the space comes free when the user restarts it. Show

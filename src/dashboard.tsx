@@ -53,6 +53,7 @@ function wrap(text: string, width: number) {
 }
 
 const tag = (items: Item[]) => {
+	if (items.every(i => i.manual)) return <Text color="red">careful</Text>;
 	const rec = items.filter(i => i.recommended).length;
 	return rec === items.length ? <Text color="green">recommended</Text> : rec ? <Text color="cyan">mixed</Text> : <Text color="yellow">review</Text>;
 };
@@ -136,6 +137,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 	const touched = useRef(false); // the user changed the selection; keep it after the scan
 	const runItems = useRef<Item[]>([]);
 	const tick = useRef(0);
+	const [showEmpty, setShowEmpty] = useState(false);
 
 	useEffect(() => {
 		// Redraw only while something runs (spinners, progress); otherwise on key press.
@@ -154,6 +156,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		await Promise.all([
 			engine.scan().then(() => {
 				if (!touched.current) engine.select('recommended');
+				keepCursor(false);
 				setPhase('idle');
 				return engine.adviseRestart();
 			}),
@@ -161,9 +164,25 @@ export function Dashboard({engine}: {engine: Engine}) {
 		]);
 	}
 
+	const here = useRef<{entry?: {task: Task; opt?: Item}; cursor: number}>({cursor: 0});
+	/** Keeps the cursor on the same task when rows appear or disappear. */
+	function keepCursor(withEmpty: boolean) {
+		const {entry, cursor: was} = here.current;
+		if (!was) return;
+		const list = navOf(withEmpty);
+		const same = list.findIndex(e => e.task === entry?.task && e.opt === entry?.opt);
+		const before = list.filter(e => entry && engine.tasks.indexOf(e.task) < engine.tasks.indexOf(entry.task)).length;
+		setCursor(same >= 0 ? same : entry ? Math.max(0, before - 1) : list.length);
+	}
 	const tasks = engine.tasks;
 	// Main list entries: each task, then its options ("also: …") as rows of their own; one past the last is the Run button.
-	const nav: {task: Task; opt?: Item}[] = tasks.flatMap(t => [{task: t}, ...t.items.filter(isOption).map(opt => ({task: t, opt}))]);
+	// After the scan, tasks with nothing to clean are hidden (h shows them); one with a note stays.
+	const isIdle = (t: Task) => t.state === 'empty' && !t.notes.length;
+	const navOf = (withEmpty: boolean): {task: Task; opt?: Item}[] =>
+		engine.tasks.filter(t => withEmpty || !isIdle(t)).flatMap(t => [{task: t}, ...t.items.filter(isOption).map(opt => ({task: t, opt}))]);
+	const nav = navOf(showEmpty || phase === 'scan');
+	const hidden = showEmpty || phase === 'scan' ? 0 : tasks.filter(isIdle).length;
+	here.current = {entry: nav[cursor], cursor};
 	const task = nav[cursor]?.task as Task;
 	const opt = detail ? undefined : nav[cursor]?.opt;
 	const runFocused = !detail && tab === 'cleanup' && cursor === nav.length && nav.length > 0; // the Run button below the list
@@ -186,10 +205,12 @@ export function Dashboard({engine}: {engine: Engine}) {
 
 	// ---------- analysis: blocks flattened to lines ----------
 	const focusables: string[] = []; // what Enter copies, '' = nothing
+	const blockStarts: number[] = []; // the title line of each finding
 	const lines: AnalysisLine[] = [];
 	const textWidth = columns - 8;
 	for (const b of engine.findings) {
 		const f = focusables.push(b.command) - 1;
+		blockStarts.push(f);
 		lines.push({text: `${b.level === 'warn' ? '▲' : '■'} ${b.title}`, focus: f, color: b.level === 'warn' ? 'red' : 'cyan', bold: true});
 		for (const bar of b.bars) {
 			const {parts, inline, below} = barLines(bar, columns - 10);
@@ -205,6 +226,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 	// ---------- input ----------
 	const toggle = (items: Item[]) => {
 		const own = items.filter(engine.selectable);
+		if (!own.length) return;
 		const on = own.some(i => !i.selected);
 		for (const i of own) i.selected = on;
 		touched.current = true;
@@ -228,6 +250,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		touched.current = false;
 		runItems.current = [];
 		setDetail(false);
+		keepCursor(true);
 		engine.reset();
 		scanAll();
 	};
@@ -235,11 +258,11 @@ export function Dashboard({engine}: {engine: Engine}) {
 	const selectLevel = (level: Level) => {
 		touched.current = true;
 		if (!detail) return engine.select(level);
-		for (const i of visible.filter(engine.selectable)) i.selected = level === 'all' || (level === 'recommended' && i.recommended);
+		for (const i of visible.filter(engine.selectable)) i.selected = !i.manual && (level === 'all' || (level === 'recommended' && i.recommended));
 	};
 	const levelKey = (input: string): Level | undefined => ({a: 'all', r: 'recommended', n: 'none'} as Record<string, Level>)[input];
-	const move = (pos: number, len: number, key: {upArrow: boolean; downArrow: boolean; pageUp: boolean; pageDown: boolean}) =>
-		Math.max(0, Math.min(len - 1, pos + (key.upArrow ? -1 : key.downArrow ? 1 : key.pageUp ? -listHeight : key.pageDown ? listHeight : 0)));
+	const move = (pos: number, len: number, key: {upArrow: boolean; downArrow: boolean; pageUp: boolean; pageDown: boolean; home: boolean; end: boolean}) =>
+		key.home ? 0 : key.end ? Math.max(0, len - 1) : Math.max(0, Math.min(len - 1, pos + (key.upArrow ? -1 : key.downArrow ? 1 : key.pageUp ? -listHeight : key.pageDown ? listHeight : 0)));
 
 	useInput((input, key) => {
 		setTick(++tick.current);
@@ -296,6 +319,8 @@ export function Dashboard({engine}: {engine: Engine}) {
 
 		if (tab === 'analysis') {
 			if (key.return && focusables[focus]) say(copyToClipboard(focusables[focus]) ? `Copied: ${focusables[focus]}` : 'Copy failed: no clipboard tool');
+			else if (key.rightArrow || input === 'n') setFocus(blockStarts.find(f => f > focus) ?? focus);
+			else if (key.leftArrow || input === 'p') setFocus(blockStarts.findLast(f => f < focus) ?? 0);
 			else setFocus(move(focus, focusables.length, key));
 			return;
 		}
@@ -320,7 +345,18 @@ export function Dashboard({engine}: {engine: Engine}) {
 			if (phase === 'idle' && selected.length) setPhase('confirm');
 			else say(selected.length ? 'Wait until the scan finishes' : 'Select items first');
 		} else if ((input === ' ' || input === 'x') && opt) toggle([opt]);
-		else if ((input === ' ' || input === 'x') && task) toggle(task.items.filter(i => !isOption(i)));
+		else if ((input === ' ' || input === 'x') && task) {
+			// Items to pick by hand are never selected through their task.
+			const group = task.items.filter(i => !isOption(i) && !i.manual);
+			if (!group.some(engine.selectable) && task.items.some(i => i.manual)) say('Pick these one by one: Enter opens the list');
+			else toggle(group);
+		} else if (input === 'h') {
+			keepCursor(!showEmpty);
+			setShowEmpty(!showEmpty);
+		} else if (input === 'n' || input === 'p') {
+			const starts = nav.flatMap((e, n) => (!e.opt && e.task.section !== nav[n - 1]?.task.section ? [n] : []));
+			setCursor((input === 'n' ? starts.find(n => n > cursor) ?? nav.length : starts.findLast(n => n < cursor)) ?? 0);
+		}
 		else if ((key.return || key.rightArrow) && task?.items.length) {
 			setDetail(true);
 			setItemCursor(0);
@@ -411,13 +447,14 @@ export function Dashboard({engine}: {engine: Engine}) {
 		);
 	};
 
-	const listRows: ({header: string} | {spacer: string} | {t: Task; n: number; o?: Item})[] = [];
+	const listRows: ({header: string} | {spacer: string} | {hint: string} | {t: Task; n: number; o?: Item})[] = [];
 	nav.forEach(({task: t, opt: o}, n) => {
-		const k = tasks.indexOf(t);
-		if (!o && k > 0 && t.section !== tasks[k - 1].section) listRows.push({spacer: t.section});
-		if (!o && (k === 0 || t.section !== tasks[k - 1].section)) listRows.push({header: SECTIONS[t.section]});
+		const above = nav[n - 1]?.task.section;
+		if (!o && above && t.section !== above) listRows.push({spacer: t.section});
+		if (!o && t.section !== above) listRows.push({header: SECTIONS[t.section]});
 		listRows.push({t, n, o});
 	});
+	if (hidden) listRows.push({spacer: 'hidden'}, {hint: `${hidden} task${hidden === 1 ? ' has' : 's have'} nothing to clean (h shows them)`});
 	const shownTask = runView && engine.current ? nav.findIndex(e => e.task === engine.current!.task && !e.opt) : Math.min(cursor, nav.length - 1);
 	const listTop = windowStart(listRows.findIndex(r => 'n' in r && r.n === shownTask), listRows.length, listHeight);
 
@@ -425,6 +462,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		<Box borderStyle="round" borderColor="cyan" flexDirection="column" height={bodyHeight} paddingX={1} flexShrink={0}>
 			{listRows.slice(listTop, listTop + listHeight).map(r =>
 				'header' in r ? <Text key={r.header} bold color="cyan">{r.header}</Text>
+				: 'hint' in r ? <Text key="hint" dimColor>{r.hint}</Text>
 				: 'spacer' in r ? <Text key={`gap-${r.spacer}`}> </Text>
 				: r.o ? optRow(r.t, r.o, r.n) : taskRow(r.t, r.n),
 			)}
@@ -455,12 +493,12 @@ export function Dashboard({engine}: {engine: Engine}) {
 								<Text color={i.inUse ? 'yellow' : undefined}>{i.inUse ? '[!]' : !engine.selectable(i) ? '   ' : i.selected ? '[x]' : '[ ]'}</Text>
 							</Box>
 							<Box width={12} flexShrink={0}>
-								{i.inUse ? <Text color="yellow">in use</Text> : i.recommended ? <Text color="green">recommended</Text> : <Text color="yellow">review</Text>}
+								{i.inUse ? <Text color="yellow">in use</Text> : i.recommended ? <Text color="green">recommended</Text> : i.manual ? <Text color="red">careful</Text> : <Text color="yellow">review</Text>}
 							</Box>
 							<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{humanKb(i.kb)}</Text></Box>
 							<Box width={12} flexShrink={0} justifyContent="flex-end"><Text dimColor>{date(i.created)}</Text></Box>
 							<Box flexGrow={1} flexShrink={1} marginLeft={2}>
-								<Text bold={n === itemCursor} wrap="truncate-start">{i.id.startsWith('@') ? itemName(task, i) : tilde(i.id)}</Text>
+								<Text bold={n === itemCursor} wrap={i.label ? 'truncate-end' : 'truncate-start'}>{i.id.startsWith('@') || i.label ? itemName(task, i) : tilde(i.id)}{i.detail ? <Text dimColor bold={false}> · {i.detail}</Text> : null}</Text>
 							</Box>
 							<Box width={3} flexShrink={0} justifyContent="flex-end">
 								{i.status === 'ok' ? <Text color="green">✓</Text> : i.status === 'err' ? <Text color="red">✗</Text> : i.status === 'skipped' ? <Text color="yellow">–</Text> : i.status === 'interrupted' ? <Text color="red">!</Text> : <Text> </Text>}
@@ -580,7 +618,8 @@ export function Dashboard({engine}: {engine: Engine}) {
 		</>
 	) : detail && item ? (
 		<>
-			<Text bold wrap="truncate-start">{item.id.startsWith('@') ? itemName(task, item) : tilde(item.id)}</Text>
+			<Text bold wrap="truncate-start">{item.manual ? <Text color="red">Careful: </Text> : null}{item.id.startsWith('@') || item.label ? itemName(task, item) : tilde(item.id)}{item.label && !item.id.startsWith('@') ? <Text dimColor> · {tilde(item.id)}</Text> : null}</Text>
+			{item.detail ? <Text color={item.manual ? 'red' : undefined} wrap="wrap">{item.detail}</Text> : null}
 			{item.inUse ? <Text color="yellow">in use by {item.inUse}: quit it to clean this item</Text> : null}
 			{item.error ? <Text color={item.status === 'skipped' ? 'yellow' : 'red'} wrap="truncate-end">{item.status === 'skipped' || item.status === 'interrupted' ? item.status : 'error'}: {item.error}</Text> : null}
 			{task.riskNote ? <Text color="yellow" wrap="truncate-end">risk: {task.riskNote}</Text> : null}
@@ -601,6 +640,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		<>
 			<Text bold wrap="truncate-end">{task.title} <Text dimColor>[{task.id}]</Text></Text>
 			{task.riskNote ? <Text color="yellow" wrap="truncate-end">risk: {task.riskNote}</Text> : null}
+			{task.items.some(i => i.manual) ? <Text color="red" wrap="truncate-end">{countItems(task.items.filter(i => i.manual).length)} to pick by hand: gone for good or slow to get back. Enter lists them with the reasons.</Text> : null}
 			{task.command ? <Text wrap="truncate-end">command: <Text color="magenta">{task.command}</Text></Text> : null}
 			{task.items.some(i => i.inUse) ? <Text color="yellow" wrap="truncate-end">items in use by {task.items.find(i => i.inUse)!.inUse} are skipped; the rest can be cleaned</Text> : null}
 			{task.error ? <Text color="red" wrap="truncate-end">error: {task.error}</Text> : null}
@@ -639,10 +679,10 @@ export function Dashboard({engine}: {engine: Engine}) {
 		: phase === 'stop' ? 'Enter stop · Esc continue'
 		: phase === 'run' ? '↑↓ PgUp PgDn scroll the log · Esc stop'
 		: phase === 'finished' ? '←→ choose · Enter confirm · ↑↓ scroll the log · Esc OK'
-		: tab === 'analysis' ? '↑↓ move · Enter copy · r refresh · Tab cleanup · q quit'
+		: tab === 'analysis' ? '↑↓ move · ←→ finding · PgUp PgDn page · Enter copy · r refresh · Tab cleanup · q quit'
 		: detail ? '↑↓ move · space/x select · ^A all · ^R recommended · ^N none (shown items) · s sort · f size · d created · / name · ^E run · Esc back'
 		: runFocused ? '↑ back to the list · Enter run · ^A all · ^R recommended · ^N none · r refresh · Tab analysis · q quit'
-		: '↑↓ move · space/x select · Enter items · ^A all · ^R recommended · ^N none · ^E run · r refresh · Tab analysis · q quit';
+		: '↑↓ move · n/p section · space select · Enter items · h empty · ^A all · ^R recommended · ^N none · ^E run · r refresh · Tab analysis · q quit';
 	const total = `selected ${selected.length} · ~${humanKb(selected.reduce((s, i) => s + (i.kb ?? 0), 0))}`;
 	const footer = (
 		<Box height={1} flexShrink={0}>
@@ -694,13 +734,22 @@ export function Dashboard({engine}: {engine: Engine}) {
 		);
 	};
 	const unknown = selected.filter(i => i.kb === null).length;
-	const review = selected.filter(i => !i.recommended).length;
+	const review = selected.filter(i => !i.recommended && !i.manual).length;
+	const manual = selected.filter(i => i.manual);
+	const manualShown = manual.slice(0, 6);
+	const manualLines = manual.length ? 2 + manualShown.length + (manual.length > manualShown.length ? 1 : 0) : 0;
 	const overlay = phase === 'confirm' ? modal(
 		`Run cleanup${engine.dryRun ? ' (dry run: nothing is deleted)' : ''}`,
 		<>
 			<Text>{countItems(selected.length)} in {tasksOf(selected).length} tasks</Text>
 			<Text>to clean <Text bold color="green">~{humanKb(kbOf(selected))}</Text>{unknown ? ` + ${unknown} command${unknown === 1 ? '' : 's'} of unknown size` : ''}</Text>
 			{review ? <Text color="yellow">{countItems(review)} marked review</Text> : <Text> </Text>}
+			{manual.length ? <>
+				<Text> </Text>
+				<Text bold color="red">Gone for good or slow to get back:</Text>
+				{manualShown.map(i => <Text key={i.id} color="red" wrap="truncate-end">{itemName(tasksOf([i])[0], i)}</Text>)}
+				{manual.length > manualShown.length ? <Text color="red">and {manual.length - manualShown.length} more</Text> : null}
+			</> : null}
 			{thin ? <>
 				<Text> </Text>
 				{thin.selected
@@ -709,7 +758,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 				<Text dimColor>{thin.selected ? 'T: keep the snapshots' : 'T: thin them too, to free it now (local versions go)'}</Text>
 			</> : null}
 		</>,
-		'Run (Enter)', 'Cancel (Esc)', 'green', thin ? (thin.selected ? 6 : 7) : 3,
+		'Run (Enter)', 'Cancel (Esc)', manual.length ? 'red' : 'green', (thin ? (thin.selected ? 6 : 7) : 3) + manualLines,
 	) : phase === 'stop' ? modal(
 		'Stop the cleanup?',
 		<>

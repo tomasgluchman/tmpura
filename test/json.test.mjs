@@ -98,3 +98,21 @@ test('-h prints the paths an agent needs, and the package ships the guides', asy
 		assert.ok(existsSync(join(import.meta.dirname, '..', file)), `${file} exists`);
 	}
 });
+
+test('manual items are selected by no level, only by name; members of a task follow their own mark', async t => {
+	const c = makeCase(t);
+	c.task('group', {scan: [
+		`printf 'item\\t10\\tyes\\t@@a\\t\\tA\\n'`, `printf 'item\\t20\\tno\\t@@b\\t\\tB\\twhy b\\n'`,
+		`printf 'item\\t40\\tmanual\\t@@c\\t\\tC\\tgone for good\\n'`,
+	].join('; ')});
+	const {doc} = await jsonOf(c, ['scan'], 'scan');
+	assert.deepEqual(doc.tasks[0].items.map(i => [i.id, i.recommended, i.manual, i.option, i.detail]).sort(), [
+		['@@a', true, false, false, ''], ['@@b', false, false, false, 'why b'], ['@@c', false, true, false, 'gone for good'],
+	]);
+	assert.deepEqual([doc.estimate.recommended.kb, doc.estimate.all.kb], [10, 30]);
+	const all = await c.tmpura(['--headless', '--dry-run', '--level', 'all']);
+	assert.equal(all.code, 0, all.stderr);
+	assert.match(all.stdout, /selected 2 item\(s\) \(all\)/);
+	const dry = await jsonOf(c, ['clean', '--select', '-', '--dry-run'], 'report', {input: JSON.stringify([{task: 'group', id: '@@c'}])});
+	assert.deepEqual(dry.doc.items.map(i => [i.id, i.status, i.manual, i.detail]), [['@@c', 'ok', true, 'gone for good']]);
+});

@@ -8,7 +8,7 @@ import {existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {CONFIG} from './config.ts';
-import {lineError, META_TIMEOUT, metaProblems, PATHS, runScript, SCAN_TIMEOUT, scanLine, scriptError} from './engine.ts';
+import {isOption, lineError, META_TIMEOUT, metaProblems, PATHS, runScript, SCAN_TIMEOUT, scanLine, scriptError} from './engine.ts';
 
 export const BACKUP_DIR = join(CONFIG, 'task-backups');
 
@@ -66,7 +66,7 @@ export interface TaskTest {
 	scan: {
 		ok: boolean;
 		error: string | null;
-		items: {id: string; label: string; kb: number | null; recommended: boolean; inUse: string | null; option: boolean}[];
+		items: {id: string; label: string; kb: number | null; recommended: boolean; manual: boolean; detail: string; inUse: string | null; option: boolean}[];
 		notes: string[];
 		restart: {kb: number; exact: boolean; text: string}[];
 		invalidLines: {line: number; text: string; problem: string}[];
@@ -122,7 +122,7 @@ export async function testTask(path: string, as = path): Promise<TaskTest> {
 			else if (line.kind === 'restart') s.restart.push({kb: line.kb, exact: line.exact, text: line.text});
 			else if (line.kind === 'item') {
 				const {kind, inUse, ...item} = line;
-				s.items.push({...item, inUse: inUse || null, option: item.id.startsWith('@') && item.id !== '@'});
+				s.items.push({...item, inUse: inUse || null, option: isOption(item)});
 			}
 		});
 		s.error = scriptError(scan, 'scan', SCAN_TIMEOUT);
