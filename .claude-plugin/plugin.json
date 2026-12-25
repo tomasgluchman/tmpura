@@ -1,6 +1,6 @@
 {
   "name": "tmpura",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Disk cleanup on macOS with the tmpura CLI: a skill that scans, recommends, plans and cleans only what you approve.",
   "author": {
     "name": "Tomas Gluchman"
