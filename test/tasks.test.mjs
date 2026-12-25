@@ -88,7 +88,7 @@ test('task test names every invalid protocol line and invalid meta', async t => 
 		'meta: TIMEOUT "soon" must be a whole number of seconds',
 	]);
 	assert.deepEqual(doc.scan.invalidLines.map(l => [l.line, l.problem]), [
-		[1, 'not an item or note line: print other output to stderr'],
+		[1, 'not an item, note or restart line: print other output to stderr'],
 		[2, 'recommended "maybe" must be yes or no'],
 		[3, 'size "big" must be a number of kB or -'],
 		[4, 'item id "relative/path" must be an absolute path, @ or @<name>'],

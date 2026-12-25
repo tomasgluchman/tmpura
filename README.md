@@ -135,7 +135,7 @@ in between is skipped. tmpura never asks for a
 password: a command that needs root runs only if `sudo` works without one, otherwise the report lists
 it, with a warning, for you to run.
 
-**Analysis** only shows findings and never changes anything: disk and memory use, heavy processes,
+**Analysis** only shows findings and never changes anything: apps to quit or restart to free space, disk and memory use, heavy processes,
 pending updates (macOS, Homebrew), third-party background items, developer leftovers (Xcode DerivedData, iOS
 simulators, Docker), virtual machines with their size and last use (UTM, Parallels, VMware Fusion, Docker
 Desktop, Lima and Colima, Tart, Android emulators, Vagrant boxes, the Claude Cowork VM) and the largest
@@ -296,6 +296,12 @@ permissions. Add only tasks you trust.
 A task can name an app (`BLOCKED_BY`). Files that app has open are never touched: deleting them would
 not free the space until the app closes them, and the app could fail. Other items of the same task
 can still be cleaned while the app runs.
+
+**What does "Quit or restart apps to free …" mean?**
+Some space comes free only when an app closes. The list names apps that hold at least 200 MB: *quit it*
+means that tmpura can clean its files once it is closed, *restart it* that the space comes free by itself
+(deleted files the app still holds open, or old files it removes when it starts). `~` marks a rough size.
+tmpura never quits an app.
 
 **An item failed with "needs sudo". What now?**
 The report lists the command and its warning (for example, Bluetooth devices disconnect for a few

@@ -155,6 +155,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 			engine.scan().then(() => {
 				if (!touched.current) engine.select('recommended');
 				setPhase('idle');
+				return engine.adviseRestart();
 			}),
 			engine.analyze(),
 		]);
@@ -187,7 +188,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 	const focusables: string[] = []; // what Enter copies, '' = nothing
 	const lines: AnalysisLine[] = [];
 	const textWidth = columns - 8;
-	for (const b of engine.blocks) {
+	for (const b of engine.findings) {
 		const f = focusables.push(b.command) - 1;
 		lines.push({text: `${b.level === 'warn' ? '▲' : '■'} ${b.title}`, focus: f, color: b.level === 'warn' ? 'red' : 'cyan', bold: true});
 		for (const bar of b.bars) {

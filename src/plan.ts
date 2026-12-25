@@ -89,7 +89,7 @@ export function select(engine: Engine, wanted: Wanted[], fromPlan: boolean): Ite
 		let task = tasks.get(w.task);
 		if (!task) {
 			// No such task (anymore): a placeholder keeps the item in the report.
-			task = {id: w.task, file: '', title: w.task, section: 'caches', riskNote: '', command: '', recommended: false, blockedBy: '', source: 'user', timeout: 0, state: 'error', error: 'no such task', notes: [], items: []} satisfies Task;
+			task = {id: w.task, file: '', title: w.task, section: 'caches', riskNote: '', command: '', recommended: false, blockedBy: '', blockedName: '', source: 'user', timeout: 0, state: 'error', error: 'no such task', notes: [], restarts: [], items: []} satisfies Task;
 			engine.tasks.push(task);
 			tasks.set(task.id, task);
 			items.set(task, new Map());

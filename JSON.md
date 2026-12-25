@@ -46,7 +46,18 @@ Scans every task; deletes nothing.
   "estimate": {                         // the same selection as Ctrl+R and Ctrl+A in the dashboard
     "recommended": {"items": 8, "kb": 1354036, "unknownSize": 2},
     "all": {"items": 326, "kb": 11362120, "unknownSize": 5}
-  }
+  },
+  "restart": [{                         // apps to quit or restart to free space, from 200 MB, largest first;
+                                        // not part of the estimate
+    "app": "Chrome",
+    "action": "quit-and-clean",         // its files can be cleaned once it is closed; or "restart": the
+                                        // space comes free by itself when the app restarts
+    "kb": 1197968,
+    "exact": false,                     // false: a rough size, show it with "~"
+    "detail": "Google apps cache (~/Library/Caches/Google)",
+    "pids": [635, 1372],
+    "runningSec": 2687210               // of its oldest process; null if unknown
+  }]
 }
 ```
 
@@ -55,7 +66,8 @@ tasks whose scan did not fail; `all` takes every item that is not in use.
 
 ## `tmpura analyze --json`
 
-Findings tmpura does not act on: disk, memory, processes, large folders, VMs. Read-only.
+Findings tmpura does not act on: disk, memory, processes, large folders, VMs. Read-only. The restart
+advice needs a scan: it is in `scan --json`, and the first finding of a scan-only report.
 
 ```jsonc
 {
@@ -229,6 +241,7 @@ code `0` when `ok`, `1` when there are problems.
     "ok": false, "error": null,         // error: the scan's exit code or error output
     "items": [{"id": "@", "label": "", "kb": 1024, "recommended": true, "inUse": null, "option": false}],
     "notes": [],
+    "restart": [],                      // on_restart lines: {"kb", "exact", "text"}
     "invalidLines": [{"line": 2, "text": "item\t12\tmaybe\t/Users/me/x\t", "problem": "recommended \"maybe\" must be yes or no"}]
   }
 }

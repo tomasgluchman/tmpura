@@ -76,6 +76,12 @@ run_cmd() { if [ "${1:-}" = all ]; then docker image prune -af; else docker imag
 - **BLOCKED_BY** names the app that uses the files; its open files are then never touched. An app
   that loads files only when it needs them keeps none open: add `BLOCKED_ALL=yes`, and while it runs
   every item counts as in use (the pattern must not match your task file's own name).
+- **on_restart "<what goes away>"** is for files the BLOCKED_BY app deletes itself when it starts: pipe their
+  paths (NUL-separated) into it in `scan`. While the app runs, tmpura then advises to restart it, with
+  the size (from 200 MB per app); it never deletes these files. Add `rough` as the second argument when
+  the app may delete only some of them: the size is shown with `~`. Use it only for behaviour you have
+  checked: list the files, restart the app, and see which are gone. A marker the app keeps itself (such as VS
+  Code's `.obsolete`) is better than a guess by name or age. Example: `tasks/cache_vscode.sh`.
 - **RISK_NOTE** says what the user loses or notices afterwards (a re-download, a slower first start,
   signing in again, lost history), in a few words. Required for built-in tasks (a test checks it).
 - **A command acts on what exists when it runs**, not on what the scan saw: approving `brew cleanup`

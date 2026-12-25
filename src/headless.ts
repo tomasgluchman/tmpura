@@ -34,9 +34,9 @@ export async function headless(level: Level, dryRun: boolean, run: boolean) {
 	const engine = new Engine(() => {}, {dryRun, onLog: line => console.log(line)});
 	const cutShort = stopOnSignal(engine);
 	await engine.load();
-	await Promise.all([engine.scan(), engine.analyze()]);
+	await Promise.all([engine.scan().then(() => engine.adviseRestart()), engine.analyze()]);
 
-	for (const line of blockLines(engine.blocks)) engine.note(line);
+	for (const line of blockLines(engine.findings)) engine.note(line);
 	engine.update = cachedUpdate(); // from the dashboard's last check: cron never goes to the network
 	if (engine.update) engine.note(`· update available: tmpura ${engine.update} (you have ${VERSION}), run: tmpura upgrade`);
 	for (const t of engine.tasks) {

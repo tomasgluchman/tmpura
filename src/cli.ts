@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import {blockLines, Engine, findingsJson, humanKb, isOption, type Item, type Level, LOG_DIR, PATHS, REPORT_DIR, SCHEMA, SECTIONS, systemInfo, type Task, VERSION} from './engine.ts';
 import {stopOnSignal} from './headless.ts';
 import {ID, loadPlan, type Plan, planChanged, readSelection, select, type Wanted} from './plan.ts';
+import {restartBlock} from './restart.ts';
 import {listTasks, testTask} from './tasks.ts';
 import {cachedUpdate} from './update.ts';
 
@@ -82,13 +83,14 @@ async function scan(json: boolean) {
 	const engine = new Engine(() => {}, {onLog: line => console.error(line), dailyLog: false});
 	await engine.load();
 	await engine.scan();
+	await engine.adviseRestart();
 	// The same selection as Ctrl+R and Ctrl+A in the dashboard.
 	const estimate = Object.fromEntries((['recommended', 'all'] as Level[]).map(level => {
 		engine.select(level);
 		const list = engine.selected();
 		return [level, {items: list.length, kb: kbOf(list), unknownSize: list.filter(i => i.kb === null).length}];
 	}));
-	if (json) await print({...header('scan'), system: systemInfo(), freeKb: engine.freeNow, tasks: engine.tasks.map(taskJson), estimate});
+	if (json) await print({...header('scan'), system: systemInfo(), freeKb: engine.freeNow, tasks: engine.tasks.map(taskJson), estimate, restart: engine.restarts});
 	else {
 		const lines: string[] = [];
 		let section = '';
@@ -99,6 +101,8 @@ async function scan(json: boolean) {
 		}
 		const line = (l: string) => `${l}: ${estimate[l].items} item(s), ~${humanKb(estimate[l].kb)}${estimate[l].unknownSize ? `, ${estimate[l].unknownSize} of unknown size` : ''}`;
 		lines.push(`\nfree ${humanKb(engine.freeNow)} · ${line('recommended')} · ${line('all')}`);
+		const restart = restartBlock(engine.restarts);
+		if (restart) lines.push('', ...blockLines([restart]));
 		await write(`${lines.join('\n')}\n`);
 	}
 	return engine.tasks.some(t => t.error) ? 1 : 0;
@@ -238,6 +242,7 @@ async function taskTest(file: string, json: boolean) {
 			...(t.meta ? [`  meta    ${t.meta.ok ? `"${v.title}", section ${v.section}, recommended ${v.recommended}` : 'failed'}`] : []),
 			...(t.scan ? [`  scan    ${t.scan.error ? 'failed' : `${t.scan.items.length} item(s), ~${humanKb(kb)}`}${t.scan.notes.length ? `, ${t.scan.notes.length} note(s)` : ''}`] : []),
 			...(t.scan?.items ?? []).map(i => `            ${humanKb(i.kb).padStart(8)}  ${i.label || (i.id === '@' && v.command) || i.id}${i.recommended ? '  (recommended)' : ''}${i.inUse ? `  (in use by ${i.inUse})` : ''}`),
+			...(t.scan?.restart ?? []).map(r => `            on restart: ${r.exact ? '' : '~'}${humanKb(r.kb)}  ${r.text}`),
 			...(t.scan?.notes ?? []).map(n => `            note: ${n}`),
 			...t.warnings.map(w => `  · ${w}`),
 			...t.problems.map(p => `  ! ${p}`),

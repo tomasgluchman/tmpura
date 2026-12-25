@@ -9,7 +9,8 @@
 //   home/work/<task>/     the inputs a fixture task lists as items
 //   pkg/                  the staged package
 //   bin/                  first on PATH: a getconf that knows no macOS temp folder, so safe_rm has no
-//                         second place to delete in (Chrome's copies, outside HOME)
+//                         second place to delete in (Chrome's copies, outside HOME), and an lsof that
+//                         finds no deleted files held open
 //   moved/<task>/         where fixture tasks move cleaned items (they never delete)
 //   calls/                what the fixture tasks were called with: <task>.modes (meta, scan, run) and
 //                         <task>.items (run_item calls)
@@ -81,6 +82,8 @@ class Case {
 		for (const d of ['home/work', 'home/.config/tmpura/tasks', 'pkg/lib', 'pkg/tasks', 'bin', 'moved', 'calls', 'marks', 'kept', 'outside', 'tmp'])
 			mkdirSync(join(dir, d), {recursive: true});
 		this.stub('getconf', 'exit 1');
+		// No deleted files held open by this machine's apps (restart advice); everything else goes to the real lsof.
+		this.stub('lsof', 'case " $* " in *" +L1 "*) exit 1 ;; esac; PATH=/usr/sbin:/usr/bin exec lsof "$@"');
 		cpSync(join(REPO, 'src'), join(this.pkg, 'src'), {recursive: true});
 		for (const f of ['package.json', 'tsconfig.json', 'lib/task.sh']) cpSync(join(REPO, f), join(this.pkg, f));
 		symlinkSync(join(REPO, 'node_modules'), join(this.pkg, 'node_modules'));

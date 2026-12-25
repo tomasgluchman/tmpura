@@ -68,6 +68,7 @@ export interface TaskTest {
 		error: string | null;
 		items: {id: string; label: string; kb: number | null; recommended: boolean; inUse: string | null; option: boolean}[];
 		notes: string[];
+		restart: {kb: number; exact: boolean; text: string}[];
 		invalidLines: {line: number; text: string; problem: string}[];
 	} | null;
 }
@@ -111,13 +112,14 @@ export async function testTask(path: string, as = path): Promise<TaskTest> {
 		t.warnings.push(`OS is "${values.os}": tmpura does not load it on ${process.platform}, so its scan was not run`);
 	else {
 		const seen = new Set<string>();
-		const s: NonNullable<TaskTest['scan']> = {ok: false, error: null, items: [], notes: [], invalidLines: []};
+		const s: NonNullable<TaskTest['scan']> = {ok: false, error: null, items: [], notes: [], restart: [], invalidLines: []};
 		let n = 0;
 		const scan = await runScript(file, ['scan'], SCAN_TIMEOUT, f => {
 			const line = scanLine(f, seen);
 			n++;
 			if (line.kind === 'invalid') s.invalidLines.push({line: n, text: f.join('\t'), problem: line.problem});
 			else if (line.kind === 'note') s.notes.push(line.text);
+			else if (line.kind === 'restart') s.restart.push({kb: line.kb, exact: line.exact, text: line.text});
 			else if (line.kind === 'item') {
 				const {kind, inUse, ...item} = line;
 				s.items.push({...item, inUse: inUse || null, option: item.id.startsWith('@') && item.id !== '@'});

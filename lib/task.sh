@@ -14,6 +14,7 @@
 #   TIMEOUT       run time limit in seconds (default 900)
 #   scan()        prints items with `sized`, `item_cmd` or `option_cmd`; exit code 0, also when the
 #                 tool is missing (`command -v x >/dev/null || return 0`), anything else is a scan error
+#                 For what the BLOCKED_BY app removes itself when it starts, pipe the paths into `on_restart`.
 #   run_cmd()     runs the command behind item "@" (item_cmd), or "@<name>" with <name> as $1 (option_cmd)
 #   run_item()    handles one item (default: "@…" → run_cmd, otherwise safe_rm)
 #   needs_sudo    run_cmd helper for commands that need root (see below)
@@ -22,6 +23,7 @@
 # Protocol, tab-separated lines:
 #   <task> meta  → <key>\t<value>
 #   <task> scan  → item\t<kB|->\t<yes|no>\t<id>\t<in use by>[\t<label>] · note\t<text>
+#                · restart\t<kB>\t<exact|rough>\t<text> (printed by on_restart)
 #   <task> run   ← item ids separated by NUL on stdin
 #                → start\t<id> · ok\t<id> · err\t<id>\t<text> · skip\t<id>\t<reason>
 #                  (skip: the item is in use, or run_item ended it with skip_item)
@@ -76,6 +78,16 @@ list_open_files() {
 in_use() {
   [ -n "$OPEN_LIST" ] || return 1
   [ "${1:0:1}" = @ ] || grep -qxF '*' "$OPEN_LIST" || grep -qxF -- "$1" "$OPEN_LIST" || grep -qF -- "$1/" "$OPEN_LIST"
+}
+
+# NUL-separated paths on stdin → advice to restart the BLOCKED_BY app, with their size; nothing when the
+# app is not running or there are none. For files the app itself deletes at its next start: tmpura does
+# not touch them. rough: the app may delete only some of them, the size is then shown with "~".
+on_restart() { # <what goes away> [rough]
+  local kb
+  kb=$(xargs -0 du -sk 2>/dev/null | awk '{s += $1} END {print s + 0}')
+  [ -n "$OPEN_LIST" ] && [ "$kb" -gt 0 ] || return 0
+  printf 'restart\t%s\t%s\t%s\n' "$kb" "${2:-exact}" "$1"
 }
 
 # NUL-separated paths on stdin → item lines with size. Paths with a tab, newline or carriage return

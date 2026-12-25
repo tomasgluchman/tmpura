@@ -8,6 +8,7 @@ import {arch, cpus, homedir, hostname, release, totalmem, userInfo} from 'node:o
 import {join} from 'node:path';
 import {createInterface} from 'node:readline';
 import {CONFIG, settings} from './config.ts';
+import {type Restart, restartAdvice, restartBlock} from './restart.ts';
 
 export {CONFIG};
 
@@ -45,10 +46,12 @@ export interface Task {
 	command: string;
 	recommended: boolean;
 	blockedBy: string; // BLOCKED_BY
+	blockedName: string; // BLOCKED_NAME
 	source: 'built-in' | 'user';
 	timeout: number;
 	state: 'waiting' | 'scanning' | 'ready' | 'empty' | 'error' | 'running' | 'done';
 	notes: string[];
+	restarts: {kb: number; exact: boolean; text: string}[]; // what the app removes itself when it restarts
 	items: Item[];
 	error?: string;
 	metaError?: string; // meta failed or is not valid: the task is shown with this error and never scanned
@@ -220,6 +223,7 @@ export function metaProblems(v: Record<string, string>) {
 export type ScanLine =
 	| {kind: 'item'; id: string; label: string; kb: number | null; recommended: boolean; inUse: string}
 	| {kind: 'note'; text: string}
+	| {kind: 'restart'; kb: number; exact: boolean; text: string}
 	| {kind: 'blank'}
 	| {kind: 'invalid'; problem: string};
 
@@ -228,7 +232,13 @@ export function scanLine(f: string[], seen: Set<string>): ScanLine {
 	const invalid = (problem: string) => ({kind: 'invalid', problem}) as const;
 	if (f.length === 1 && f[0] === '') return {kind: 'blank'};
 	if (f[0] === 'note') return f.length >= 2 ? {kind: 'note', text: f[1]} : invalid('a note needs its text: note<TAB><text>');
-	if (f[0] !== 'item') return invalid('not an item or note line: print other output to stderr');
+	if (f[0] === 'restart') {
+		const [, kb, precision, text] = f;
+		return f.length === 4 && /^\d+$/.test(kb) && (precision === 'exact' || precision === 'rough') && text
+			? {kind: 'restart', kb: Number(kb), exact: precision === 'exact', text}
+			: invalid('a restart line is restart<TAB><kB><TAB><exact|rough><TAB><text>');
+	}
+	if (f[0] !== 'item') return invalid('not an item, note or restart line: print other output to stderr');
 	if (f.length < 5 || f.length > 6) return invalid(`an item line has 5 or 6 tab-separated fields, this one has ${f.length}`);
 	const [, kb, rec, id, inUse, label = ''] = f;
 	if (!/^(\d+|-)$/.test(kb)) return invalid(`size "${kb}" must be a number of kB or -`);
@@ -315,7 +325,8 @@ function explainLowFreed(snapshots: ReturnType<typeof snapshotsBefore>, freed: n
 
 export class Engine {
 	tasks: Task[] = [];
-	blocks: Block[] = [];
+	blocks: Block[] = []; // of the analysis script
+	restarts: Restart[] = []; // of adviseRestart()
 	analyzing = false;
 	freeBefore = freeKb();
 	freeNow = this.freeBefore;
@@ -382,10 +393,12 @@ export class Engine {
 				command: meta.command ?? '',
 				recommended: meta.recommended === 'yes',
 				blockedBy: meta.blockedBy ?? '',
+				blockedName: meta.blockedName ?? '',
 				source,
 				timeout: Number(meta.timeout) || 900,
 				state: 'waiting',
 				notes: [],
+				restarts: [],
 				items: [],
 				metaError,
 			} satisfies Task;
@@ -399,8 +412,9 @@ export class Engine {
 
 	/** Forgets scan and analysis results, so scan() and analyze() can run again. */
 	reset() {
-		for (const t of this.tasks) Object.assign(t, {state: 'waiting', items: [], notes: [], error: undefined});
+		for (const t of this.tasks) Object.assign(t, {state: 'waiting', items: [], notes: [], restarts: [], error: undefined});
 		this.blocks = [];
+		this.restarts = [];
 		this.freeNow = freeKb();
 		this.onChange();
 	}
@@ -427,6 +441,7 @@ export class Engine {
 				const {kind, ...item} = line;
 				t.items.push({...item, ...pathInfo(item.id), selected: false, status: 'pending'});
 			} else if (line.kind === 'note') t.notes.push(line.text);
+			else if (line.kind === 'restart') t.restarts.push(line);
 			else if (line.kind === 'invalid') invalid.push(lineError(n, f, line.problem));
 		});
 		t.items.sort((a, b) => (b.kb ?? 0) - (a.kb ?? 0));
@@ -435,6 +450,18 @@ export class Engine {
 		if (error) Object.assign(t, {state: 'error', error});
 		else t.state = t.items.length ? 'ready' : 'empty';
 		this.onChange();
+	}
+
+	/** After scan(): which apps to quit or restart to free space. */
+	async adviseRestart() {
+		this.restarts = await restartAdvice(this.tasks);
+		this.onChange();
+	}
+
+	/** Every finding: the restart advice first, then the analysis. */
+	get findings() {
+		const restart = restartBlock(this.restarts);
+		return restart ? [restart, ...this.blocks] : this.blocks;
 	}
 
 	async analyze() {
@@ -725,7 +752,7 @@ export class Engine {
 			lowFreed: this.why,
 			sudo: this.sudo,
 			scanErrors,
-			findings: scanOnly ? findingsJson(this.blocks) : null,
+			findings: scanOnly ? findingsJson(this.findings) : null,
 			items: entries,
 			log: this.runLog,
 		};
@@ -765,7 +792,7 @@ export class Engine {
 				...(this.notFreeKb !== null ? [`Not free yet: ~${humanKb(this.notFreeKb)}, cause not measured (possible causes below)`] : []),
 			]),
 			...(scanErrors.length ? ['', 'Scan errors', '-----------', ...scanErrors.map(e => `${e.title} [${e.task}]: ${e.error}`)] : []),
-			...(scanOnly && this.blocks.length ? ['', 'Analysis', '--------', ...blockLines(this.blocks)] : []),
+			...(scanOnly && this.findings.length ? ['', 'Analysis', '--------', ...blockLines(this.findings)] : []),
 			...(this.why.length ? ['', 'Why less space may have come free', '---------------------------------', ...this.why.map(w => `- ${w}`)] : []),
 			...(failed.length ? ['', 'Failures', '--------', ...failed.map(i => `${itemName(taskOf(i), i)}: ${i.error}`)] : []),
 			...(this.sudo.length ? [

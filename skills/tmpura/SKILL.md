@@ -145,6 +145,11 @@ the JSON on stdout.
   options, from tasks whose scan did not fail (services included, when they offer an item); `all`
   every item that is not in use.
 
+- `restart`: apps that hold space until they close, outside the estimate. `quit-and-clean`: the user quits
+  the app, then you scan and clean again. `restart`: the space comes free when the user restarts it. Show
+  `kb` with "~" when `exact` is false. Never quit an app or kill its `pids` yourself: unsaved work can be
+  lost.
+
 `tmpura analyze --json` gives `findings[]`:
 
 - `level` (`warn` or `info`), `title`, `text` (a list of paragraphs).
