@@ -24,6 +24,8 @@
 #                 (option_cmd) with <name> as $1
 #   run_item()    handles one item (default: "@…" → run_cmd, otherwise safe_rm)
 #   needs_sudo    run_cmd helper for commands that need root (see below)
+#   RUN_STATE     a file run_item can use to remember something for the next items of the same run (it runs in a
+#                 subshell, so its variables are lost); empty at the start of a run
 #   skip_item     run_item/run_cmd helper: ends the item as skipped, not failed (see below)
 #
 # Protocol, tab-separated lines:
@@ -88,7 +90,7 @@ has() { # <tool>
 UNREADABLE='Operation not permitted|Permission denied'
 PARTLY="part of it cannot be read, so the size is a minimum and cleaning it can fail"
 # dir_kb runs in a subshell, so it tells the next command item through this file (set during a scan).
-PARTLY_FLAG=""
+PARTLY_FLAG="" RUN_STATE=""
 
 # For command items: takes over what dir_kb found out. Changes kb, rec and detail of its caller; false when the
 # size is 0, so there is nothing to clean.
@@ -102,7 +104,7 @@ measured() {
   [ "$kb" != 0 ]
 }
 
-trap 'rm -f ${OPEN_FILE:+"$OPEN_FILE"} ${PARTLY_FLAG:+"$PARTLY_FLAG"}' EXIT
+trap 'rm -f ${OPEN_FILE:+"$OPEN_FILE"} ${PARTLY_FLAG:+"$PARTLY_FLAG"} ${RUN_STATE:+"$RUN_STATE"}' EXIT
 
 # Files the BLOCKED_BY app has open go to $OPEN_LIST, one per line; "*" when they can't be listed
 # (everything then counts as in use). Empty $OPEN_LIST = the app isn't running. Called again before
@@ -288,6 +290,7 @@ case "${1:-}" in
     scan # its exit code is the scan's result: non-zero is a scan error
     ;;
   run)
+    RUN_STATE=$(mktemp "${TMPDIR:-/tmp}/tmpura.XXXXXX") || exit 1
     exec 3>&1 # needs_sudo reports through fd 3; stdout of run_item is captured
     while IFS= read -r -d '' id; do
       list_open_files

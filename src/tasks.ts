@@ -124,9 +124,10 @@ export async function testTask(path: string, as = path): Promise<TaskTest> {
 			else if (line.kind === 'restart') s.restart.push({kb: line.kb, exact: line.exact, text: line.text});
 			else if (line.kind === 'item') {
 				const {kind, inUse, includesMain, ...item} = line;
-				s.items.push({refills: values.refills === 'yes', ...item, includes: includesMain && s.items.some(i => i.id === '@') ? '@' : null, inUse: inUse || null, option: isOption(item)});
+				s.items.push({refills: values.refills === 'yes', ...item, includes: includesMain ? '@' : null, inUse: inUse || null, option: isOption(item)});
 			}
 		});
+		if (!s.items.some(i => i.id === '@')) for (const i of s.items) i.includes = null; // nothing there to include
 		s.error = scriptError(scan, 'scan', SCAN_TIMEOUT);
 		s.ok = !s.error && !s.invalidLines.length;
 		t.scan = s;

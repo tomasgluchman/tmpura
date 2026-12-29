@@ -134,3 +134,18 @@ test('brew_cleanup shows what brew says it would free; the option all of what it
 	free('Would remove: /opt/x\n', wouldFree('2GB')); // no size given: unknown, not 0
 	assert.deepEqual(await sizes(), [['@', '-'], ['@all', '1953125']]);
 });
+
+test('a planned item that is gone: the report still counts the shared part of the sizes once', async t => {
+	const {c, set, free, wouldFree, plan} = brewCase(t);
+	set([]);
+	const [one, two] = [976562, 1953125];
+	const replay = async (basic, all) => {
+		free(wouldFree('1GB'), wouldFree('2GB'));
+		const id = await plan(['@', '@all']);
+		free(basic, all);
+		const {summary, items} = JSON.parse((await c.tmpura(['clean', '--plan', id, '--dry-run', '--json'])).stdout);
+		return [summary.expectedKb, summary.cleaned.expectedKb, items.map(i => i.status).sort()];
+	};
+	assert.deepEqual(await replay(wouldFree('1GB'), wouldFree('1GB')), [two, one, ['ok', 'skipped']], 'the option is gone');
+	assert.deepEqual(await replay('', wouldFree('2GB')), [two, two, ['ok', 'skipped']], 'the own item is gone');
+});

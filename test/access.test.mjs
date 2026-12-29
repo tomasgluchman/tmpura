@@ -89,6 +89,34 @@ test('a scan that failed: neither level selects its items, in the item list eith
 	assert.ok((await e.event('done')).items.every(i => i.status === 'pending'), 'items the list does not show stay as they are');
 });
 
+test('no level selects items of a scan that fails later, nor the rest of one after an item of it was run by hand', async t => {
+	const c = makeCase(t);
+	c.task('broken', {scan: 'children "$IN" | sized; sleep 0.5; return 1'});
+	const [a, b] = [c.input('broken', 'a'), c.input('broken', 'b')];
+	for (const level of ['recommended', 'all']) {
+		const e = c.engine({dryRun: true, origin: {via: 'dashboard'}, early: level});
+		assert.deepEqual((await e.event('scanned')).items.map(i => i.selected), [false, false], `${level} during the scan`);
+		e.send({select: [a], then: level});
+		const items = Object.fromEntries((await e.event('done')).items.map(i => [i.id, [i.status, i.selected]]));
+		assert.deepEqual(items, {[a]: ['ok', false], [b]: ['pending', false]}, `${level} after the run`);
+	}
+});
+
+test('an option that includes the own item of its task: totals count it once, in whatever order the scan prints them', async t => {
+	const c = makeCase(t);
+	const [option, own] = ['option_cmd all Deep 200 yes', 'item_cmd 100'];
+	const link = items => items.map(i => [i.id, i.includes]).sort();
+	for (const scan of [`${option}; ${own}`, `${own}; ${option}`]) {
+		c.task('deep', {scan});
+		const doc = JSON.parse((await c.tmpura(['scan', '--json'])).stdout);
+		assert.deepEqual([link(doc.tasks[0].items), doc.estimate.all.kb], [[['@', null], ['@all', '@']], 200], scan);
+		const test = JSON.parse((await c.tmpura(['task', 'test', join(c.pkg, 'tasks/deep.sh'), '--json'])).stdout);
+		assert.deepEqual(link(test.scan.items), [['@', null], ['@all', '@']], scan);
+	}
+	c.task('deep', {scan: option});
+	assert.equal(JSON.parse((await c.tmpura(['scan', '--json'])).stdout).tasks[0].items[0].includes, null);
+});
+
 test('an analysis that breaks off says so and exits 1; the findings before it stay', async t => {
 	const c = makeCase(t);
 	writeFileSync(analyzer(c), `${MARK}\nprintf 'block\\tinfo\\tFirst\\n'\necho 'disk gone' >&2\nexit 4\n`);
@@ -176,5 +204,5 @@ test('a stuck audio or Bluetooth service: the analysis gives the sudo command to
 	assert.equal((await c.bash('dock', 'scan')).lines.length, 1);
 	assert.deepEqual(await sudo(), ['sudo killall coreaudiod']);
 	ps('95.5', '120.1');
-	assert.deepEqual(await sudo(), ['sudo killall coreaudiod', 'sudo pkill bluetoothd']);
+	assert.deepEqual(await sudo(), ['sudo killall coreaudiod', 'sudo pkill -x bluetoothd']);
 });

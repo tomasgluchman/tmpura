@@ -237,18 +237,46 @@ test('stale_node_modules: a change at any depth, or anywhere in the repository, 
 	assert.ok(d.has('p/old/node_modules/x/new.js'));
 });
 
-test('stale_node_modules: cleaning one does not make its neighbours look used, an edit in between does', async t => {
+/** A repository with a node_modules in a, b and at its top; everything else in it is 200 days old. */
+function monorepo(t) {
 	const d = devCase(t, 'stale_node_modules');
 	const dirs = ['mono/a', 'mono/b', 'mono'];
-	d.files('mono/.git/HEAD', ...dirs.map(p => `${p}/node_modules/x/i.js`), 'mono/b/index.js');
-	age(200, ...['mono/.git/HEAD', 'mono/.git', 'mono/b/index.js', ...dirs].map(d.path));
-	const [a, b, root] = dirs.map(p => d.path(`${p}/node_modules`));
-	const run = async ids => (await d.c.bash('stale_node_modules', 'run', {ids})).lines.filter(l => l[0] !== 'start').map(l => l.slice(0, 2));
-	assert.deepEqual(await run([root, a]), [['ok', root], ['ok', a]]);
-	assert.deepEqual((await d.scan()).map(i => i.id), [b], 'a second scan still finds the rest');
-	writeFileSync(d.path('mono/b/index.js'), 'edited');
-	assert.deepEqual(await run([b]), [['skip', b]]);
-	assert.deepEqual([d.has('mono/node_modules'), d.has('mono/a/node_modules'), d.has('mono/b/node_modules')], [false, false, true]);
+	const files = ['mono/.git/HEAD', 'mono/a/old.js', 'mono/a/gone.js', 'mono/b/index.js'];
+	d.files(...files, ...dirs.map(p => `${p}/node_modules/x/i.js`));
+	age(200, ...[...files, 'mono/.git', ...dirs].map(d.path));
+	return {
+		d,
+		dirs: dirs.map(p => d.path(`${p}/node_modules`)),
+		run: async ids => (await d.c.bash('stale_node_modules', 'run', {ids})).lines.filter(l => l[0] !== 'start').map(l => l.slice(0, 2)),
+		/** While the task deletes node_modules of package p, someone runs a command, before or after the real rm. */
+		during: (p, before, after = ':') => d.c.stub('rm', `case "$*" in *${p}/node_modules) ${before}; PATH=/usr/bin:/bin rm "$@"; ${after} ;; *) PATH=/usr/bin:/bin exec rm "$@" ;; esac`),
+	};
+}
+
+test('stale_node_modules: one run cleans every node_modules of a repository; an edit keeps the rest', async t => {
+	const {d, dirs: [a, b, top], run} = monorepo(t);
+	assert.deepEqual(await run([top, a, b]), [['ok', top], ['ok', a], ['ok', b]]);
+	const again = monorepo(t);
+	writeFileSync(again.d.path('mono/b/index.js'), 'edited');
+	assert.deepEqual(await again.run([again.dirs[1]]), [['skip', again.dirs[1]]]);
+	assert.deepEqual([d.has('mono/node_modules'), again.d.has('mono/b/node_modules')], [false, true]);
+});
+
+test('stale_node_modules: an old file renamed, removed or added during the cleanup keeps the other node_modules', async t => {
+	const dir = 'cd "$HOME/mono/a"';
+	for (const [what, p, before, after] of [
+		['renamed', 'a', `(${dir}; mv old.js new.js)`],
+		['renamed after the deletion', 'a', ':', `(${dir}; mv old.js new.js)`],
+		['removed', 'a', `(${dir}; PATH=/bin:/usr/bin rm gone.js)`],
+		['the package moved', 'a', ':', '(cd "$HOME/mono"; mv a c)'],
+		['a cleaned package changed during the next deletion', 'b', `(${dir}; mv old.js new.js)`],
+	]) {
+		const {d, dirs: [a, b, top], run, during} = monorepo(t);
+		during(p, before, after);
+		const result = await run([a, b, top]);
+		assert.deepEqual(result, p === 'a' ? [['ok', a], ['skip', b], ['skip', top]] : [['ok', a], ['ok', b], ['skip', top]], what);
+		assert.equal(d.has('mono/a'), what !== 'the package moved', 'no file appears in the place of a moved folder');
+	}
 });
 
 test('package_managers: old npm logs and npx packages are items of their own, and a plan cleans only those', async t => {
