@@ -6,7 +6,7 @@
 import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import {hostname} from 'node:os';
 import {join} from 'node:path';
-import {blockLines, Engine, findingsJson, humanKb, isOption, type Item, type Level, LOG_DIR, PATHS, REPORT_DIR, SCHEMA, SECTIONS, systemInfo, type Task, VERSION} from './engine.ts';
+import {ACCESS_HELP, blockLines, Engine, findingsJson, humanKb, refillKb, isOption, type Item, type Level, LOG_DIR, PATHS, REPORT_DIR, SCHEMA, SECTIONS, systemInfo, type Task, VERSION} from './engine.ts';
 import {stopOnSignal} from './headless.ts';
 import {ID, loadPlan, type Plan, planChanged, readSelection, select, type Wanted} from './plan.ts';
 import {restartBlock} from './restart.ts';
@@ -76,7 +76,8 @@ const taskJson = (t: Task) => ({
 	blockedBy: t.blockedBy,
 	error: t.error ?? null,
 	notes: t.notes,
-	items: t.items.map(i => ({id: i.id, label: i.label, kb: i.kb, recommended: i.recommended, manual: i.manual, detail: i.detail, inUse: i.inUse || null, option: isOption(i)})),
+	denied: t.denied,
+	items: t.items.map(i => ({id: i.id, label: i.label, kb: i.kb, recommended: i.recommended, manual: i.manual, refills: i.refills, detail: i.detail, inUse: i.inUse || null, option: isOption(i)})),
 });
 
 async function scan(json: boolean) {
@@ -88,7 +89,7 @@ async function scan(json: boolean) {
 	const estimate = Object.fromEntries((['recommended', 'all'] as Level[]).map(level => {
 		engine.select(level);
 		const list = engine.selected();
-		return [level, {items: list.length, kb: kbOf(list), unknownSize: list.filter(i => i.kb === null).length}];
+		return [level, {items: list.length, kb: kbOf(list), refillsKb: refillKb(list), unknownSize: list.filter(i => i.kb === null).length}];
 	}));
 	if (json) await print({...header('scan'), system: systemInfo(), freeKb: engine.freeNow, tasks: engine.tasks.map(taskJson), estimate, restart: engine.restarts});
 	else {
@@ -96,12 +97,13 @@ async function scan(json: boolean) {
 		let section = '';
 		for (const t of engine.tasks) {
 			if (t.section !== section) lines.push(`\n${SECTIONS[(section = t.section)]}`);
-			const state = t.error ? `error: ${t.error}` : t.items.length ? `${t.items.length} item(s), ${humanKb(kbOf(t.items))}${t.items.some(i => i.inUse) ? ', some in use' : ''}` : 'nothing';
+			const state = t.error ? `error: ${t.error}` : t.items.length ? `${t.items.length} item(s), ${humanKb(kbOf(t.items))}${t.items.some(i => i.inUse) ? ', some in use' : ''}` : t.denied.length ? 'no access' : 'nothing';
 			lines.push(`  ${t.title} [${t.id}]${t.recommended ? ' (recommended)' : ''}: ${state}`);
 		}
-		const line = (l: string) => `${l}: ${estimate[l].items} item(s), ~${humanKb(estimate[l].kb)}${estimate[l].unknownSize ? `, ${estimate[l].unknownSize} of unknown size` : ''}`;
+		const line = (l: string) => `${l}: ${estimate[l].items} item(s), ~${humanKb(estimate[l].kb)}${estimate[l].refillsKb ? ` (~${humanKb(estimate[l].refillsKb)} fills up again with use)` : ''}${estimate[l].unknownSize ? `, ${estimate[l].unknownSize} of unknown size` : ''}`;
 		lines.push(`\nfree ${humanKb(engine.freeNow)} · ${line('recommended')} · ${line('all')}`);
 		const restart = restartBlock(engine.restarts);
+		if (engine.denied.length) lines.push('', `no access to: ${engine.denied.join(', ')}`, `  ${ACCESS_HELP}`);
 		if (restart) lines.push('', ...blockLines([restart]));
 		await write(`${lines.join('\n')}\n`);
 	}
@@ -113,11 +115,11 @@ async function analyze(json: boolean) {
 	console.error('== analysis ==');
 	await engine.analyze();
 	if (!json) {
-		await write(`${blockLines(engine.blocks).join('\n')}\n`);
-		return 0;
+		await write(`${blockLines(engine.findings).join('\n')}\n`);
+		return engine.analysisError ? 1 : 0;
 	}
-	await print({...header('analysis'), findings: findingsJson(engine.blocks)});
-	return 0;
+	await print({...header('analysis'), findings: findingsJson(engine.findings)});
+	return engine.analysisError ? 1 : 0;
 }
 
 // ---------- clean ----------
@@ -243,6 +245,7 @@ async function taskTest(file: string, json: boolean) {
 			...(t.scan ? [`  scan    ${t.scan.error ? 'failed' : `${t.scan.items.length} item(s), ~${humanKb(kb)}`}${t.scan.notes.length ? `, ${t.scan.notes.length} note(s)` : ''}`] : []),
 			...(t.scan?.items ?? []).map(i => `            ${humanKb(i.kb).padStart(8)}  ${i.label || (i.id === '@' && v.command) || i.id}${i.recommended ? '  (recommended)' : i.manual ? '  (careful: only by hand)' : ''}${i.inUse ? `  (in use by ${i.inUse})` : ''}${i.detail ? `\n                      ${i.detail}` : ''}`),
 			...(t.scan?.restart ?? []).map(r => `            on restart: ${r.exact ? '' : '~'}${humanKb(r.kb)}  ${r.text}`),
+			...(t.scan?.denied ?? []).map(p => `            no access: ${p}`),
 			...(t.scan?.notes ?? []).map(n => `            note: ${n}`),
 			...t.warnings.map(w => `  · ${w}`),
 			...t.problems.map(p => `  ! ${p}`),

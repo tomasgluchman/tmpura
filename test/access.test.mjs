@@ -1,0 +1,130 @@
+// What tmpura says when it cannot see something: folders macOS blocks, items it can read only in part, an
+// analysis that breaks off. Plus the hidden folders of the analysis and what "fills up again" means.
+
+import assert from 'node:assert/strict';
+import {chmodSync, mkdirSync, readFileSync, truncateSync, writeFileSync} from 'node:fs';
+import {dirname, join} from 'node:path';
+import {test} from 'node:test';
+import {MARK, makeCase, q} from './support/case.mjs';
+
+const REPO = join(import.meta.dirname, '..');
+const asRoot = process.getuid() === 0 && 'root can read every folder';
+/** Runs fn while a folder has no read permission, as macOS privacy protection does. */
+const blocked = async (dir, fn) => {
+	chmodSync(dir, 0o000);
+	try {
+		await fn();
+	} finally {
+		chmodSync(dir, 0o755);
+	}
+};
+const file = (path, text = 'x'.repeat(8192)) => (mkdirSync(dirname(path), {recursive: true}), writeFileSync(path, text), path);
+const analyzer = c => join(c.pkg, `lib/analyze-${process.platform}.sh`);
+
+test('a blocked folder is "no access", not "nothing": in the scan, its JSON and the findings', {skip: asRoot}, async t => {
+	const c = makeCase(t);
+	c.builtIn('downloads_old');
+	c.builtIn('trash');
+	for (const d of ['Downloads', '.Trash']) mkdirSync(join(c.home, d));
+	for (const id of ['downloads_old', 'trash']) { // on any platform
+		const f = join(c.pkg, 'tasks', `${id}.sh`);
+		writeFileSync(f, readFileSync(f, 'utf8').replace('OS=darwin', ''));
+	}
+	const downloads = join(c.home, 'Downloads');
+	await blocked(downloads, async () => {
+		const r = await c.tmpura(['scan', '--json']);
+		assert.equal(r.code, 0, r.stderr);
+		const doc = JSON.parse(r.stdout);
+		assert.deepEqual(Object.fromEntries(doc.tasks.map(x => [x.id, x.denied])), {downloads_old: [downloads], trash: []});
+		const text = await c.tmpura(['scan']);
+		assert.match(text.stdout, /\[downloads_old\]: no access/);
+		const report = await c.tmpura(['--headless']);
+		assert.equal(report.code, 0, report.stderr);
+		assert.match(report.stdout, /! No access to 1 folder/);
+		assert.match(report.stdout, /Full Disk Access/);
+	});
+});
+
+test('an item that is partly unreadable is not recommended and says why', {skip: asRoot}, async t => {
+	const c = makeCase(t);
+	c.task('part');
+	const whole = join(c.inputs('part'), 'item');
+	const partly = join(c.inputs('part'), 'item2');
+	file(join(whole, 'a'));
+	file(join(partly, 'secret/a'));
+	await blocked(join(partly, 'secret'), async () => {
+		const items = Object.fromEntries((await c.bash('part', 'scan')).lines.map(([, , rec, id, , , detail]) => [id, [rec, detail]]));
+		assert.deepEqual(items[whole], ['yes', undefined]);
+		assert.equal(items[partly][0], 'no');
+		assert.match(items[partly][1], /cannot be read/);
+	});
+});
+
+test('an analysis that breaks off says so and exits 1; the findings before it stay', async t => {
+	const c = makeCase(t);
+	writeFileSync(analyzer(c), `${MARK}\nprintf 'block\\tinfo\\tFirst\\n'\necho 'disk gone' >&2\nexit 4\n`);
+	const r = await c.tmpura(['analyze', '--json']);
+	assert.equal(r.code, 1);
+	const {findings} = JSON.parse(r.stdout);
+	assert.deepEqual(findings.map(f => [f.level, f.title]), [['warn', 'The analysis is incomplete'], ['info', 'First']]);
+	assert.match(findings[0].text[0], /disk gone/);
+});
+
+test('refills: the default of the section, the task\'s own value, and one member of a task', async t => {
+	const c = makeCase(t);
+	const scan = [
+		"REFILLS=yes member_cmd cache 'A cache' 10 yes",
+		"member_cmd old 'An old version' 30 yes",
+	].join('; ');
+	c.task('mixed', {scan: `SECTION=installs; ${scan}`});
+	const f = join(c.pkg, 'tasks/mixed.sh');
+	writeFileSync(f, readFileSync(f, 'utf8').replace('RECOMMENDED=yes', 'RECOMMENDED=yes\nSECTION=installs'));
+	c.task('cache', {scan: 'item_cmd 5'});
+	const doc = JSON.parse((await c.tmpura(['scan', '--json'])).stdout);
+	assert.deepEqual(doc.tasks.flatMap(x => x.items.map(i => [i.id, i.refills])).sort(), [['@', true], ['@@cache', true], ['@@old', false]]);
+	assert.equal(doc.estimate.recommended.kb, 45);
+	assert.equal(doc.estimate.recommended.refillsKb, 15);
+});
+
+/** The real analysis script with fake system tools; du says every path has 2 GB. */
+function analysisCase(t, uptimeDays = 1) {
+	const c = makeCase(t);
+	const boot = Math.floor(Date.now() / 1000) - uptimeDays * 86400;
+	c.stub('sysctl', `case "$*" in *memsize*) echo 17179869184 ;; *boottime*) echo '{ sec = ${boot}, usec = 0 } x' ;; *) echo 'total = 0.00M  used = 0.00M  free = 0.00M' ;; esac`);
+	c.stub('vm_stat', "echo 'Anonymous pages: 1000.'");
+	c.stub('pagesize', 'echo 16384');
+	for (const name of ['memory_pressure', 'tmutil', 'docker', 'brew']) c.stub(name, 'exit 1');
+	c.stub('du', 'for p; do case "$p" in -*) ;; *) printf \'2097152\\t%s\\n\' "$p" ;; esac; done');
+	return {
+		c,
+		blocks: async () => {
+			writeFileSync(join(c.pkg, 'tasks/analysis.sh'), readFileSync(join(REPO, 'lib/analyze-darwin.sh'), 'utf8'));
+			const r = await c.bash('analysis', 'scan');
+			assert.equal(r.code, 0);
+			const list = [];
+			for (const [kind, a, b] of r.lines) kind === 'block' ? list.push({title: b, rows: [], cmd: ''}) : kind === 'row' ? list.at(-1).rows.push(b) : kind === 'cmd' ? (list.at(-1).cmd = a) : 0;
+			return list;
+		},
+	};
+}
+
+test('the analysis lists large hidden folders, and large files in hidden folders of projects', async t => {
+	const {c, blocks} = analysisCase(t);
+	const h = p => join(c.home, p);
+	for (const p of ['.ollama/models/blob', '.cache/huggingface/x', '.local/share/tool/x', '.Trash/x', 'Library/x', 'work/app/node_modules/x', 'work/app/.venv/x', 'work/movie']) {
+		file(h(p), '');
+		truncateSync(h(p), 1.5 * 2 ** 30); // sparse: takes no space
+	}
+	const list = await blocks();
+	const rows = title => list.find(b => b.title.startsWith(title)).rows;
+	const hidden = rows('Largest hidden folders');
+	for (const p of ['.ollama', '.cache/huggingface', '.local/share/tool']) assert.ok(hidden.includes(h(p)), p);
+	for (const p of ['.Trash', '.cache', '.local', '.local/share']) assert.ok(!hidden.includes(h(p)), `${p} is not listed as a whole`);
+	assert.deepEqual(rows('Files over 1 GB').sort(), [h('work/app/.venv/x'), h('work/movie')]);
+});
+
+test('the restart command lets apps ask to save: never shutdown', async t => {
+	const {blocks} = analysisCase(t, 30);
+	const restart = (await blocks()).find(b => b.title.startsWith('Running for 30 days'));
+	assert.equal(restart.cmd, `osascript -e 'tell application "System Events" to restart'`);
+});

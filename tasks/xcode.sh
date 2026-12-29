@@ -14,7 +14,7 @@ unavailable() {
 scan() {
   local p d kb=0 ids id
   children "$DEV/Xcode/DerivedData" | while IFS= read -r -d '' p; do
-    member_path "$p" "Build data: ${p##*/}" yes
+    REFILLS=yes member_path "$p" "Build data: ${p##*/}" yes
   done
   # Per platform (iOS, watchOS, …), all but the newest one.
   for d in "$DEV/Xcode/"*" DeviceSupport"; do

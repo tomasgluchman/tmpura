@@ -7,7 +7,7 @@ import type React from 'react';
 import {useEffect, useRef, useState} from 'react';
 import {configError} from './config.ts';
 import {autoCheckOff, fetchLatest, isNewer} from './update.ts';
-import {type Bar, type Engine, humanKb, type Item, type Level, SECTIONS, type Task, VERSION, isOption, itemName, signedKb} from './engine.ts';
+import {type Bar, type Engine, humanKb, refillKb, type Item, type Level, SECTIONS, type Task, VERSION, isOption, itemName, signedKb} from './engine.ts';
 
 // const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
 const SPIN = ' ∙○◎●◉⦿◉●◎○∙  ';
@@ -177,7 +177,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 	const tasks = engine.tasks;
 	// Main list entries: each task, then its options ("also: …") as rows of their own; one past the last is the Run button.
 	// After the scan, tasks with nothing to clean are hidden (h shows them); one with a note stays.
-	const isIdle = (t: Task) => t.state === 'empty' && !t.notes.length;
+	const isIdle = (t: Task) => t.state === 'empty' && !t.notes.length && !t.denied.length;
 	const navOf = (withEmpty: boolean): {task: Task; opt?: Item}[] =>
 		engine.tasks.filter(t => withEmpty || !isIdle(t)).flatMap(t => [{task: t}, ...t.items.filter(isOption).map(opt => ({task: t, opt}))]);
 	const nav = navOf(showEmpty || phase === 'scan');
@@ -400,8 +400,8 @@ export function Dashboard({engine}: {engine: Engine}) {
 		const status =
 			t.state === 'waiting' ? <Text dimColor>waiting</Text>
 			: t.state === 'scanning' ? <Text color="cyan">{spin} scanning</Text>
-			: t.state === 'empty' ? <Text dimColor>nothing</Text>
-			: t.state === 'error' ? <Text color="red">error</Text>
+			: t.state === 'empty' ? t.denied.length ? <Text color="yellow">no access</Text> : <Text dimColor>nothing</Text>
+			: t.state === 'error' ? <Text color="red">{t.timedOut ? 'timed out' : 'error'}{main.length ? `, ${main.length} found` : ''}</Text>
 			: t.state === 'running' ? <Text color="cyan">{spin} {done + errs}/{done + errs + t.items.filter(i => i.selected && engine.selectable(i)).length}</Text>
 			: errs ? <Text color="red">✗ {errs} · ✓ {done}</Text>
 			: t.state === 'done' ? <Text color="green">✓ {done}</Text>
@@ -419,7 +419,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 					<Text bold={active} dimColor={t.state === 'empty'} wrap="truncate-end">{t.title}</Text>
 				</Box>
 				<Box width={13} flexShrink={0} justifyContent="flex-end">{main.length ? tag(main) : <Text> </Text>}</Box>
-				<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{pending.length ? humanKb(sumKb(pending)) : ''}</Text></Box>
+				<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{pending.length ? humanKb(sumKb(pending)) : ''}<Text color="cyan">{pending.some(i => i.refills) ? ' ↻' : '  '}</Text></Text></Box>
 				<Box width={24} flexShrink={0} justifyContent="flex-end">{status}</Box>
 			</Box>
 		);
@@ -439,7 +439,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 					</Text>
 				</Box>
 				<Box width={13} flexShrink={0} justifyContent="flex-end">{tag([o])}</Box>
-				<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{o.status === 'pending' && o.kb !== null ? humanKb(o.kb) : ''}</Text></Box>
+				<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{o.status === 'pending' && o.kb !== null ? humanKb(o.kb) : ''}  </Text></Box>
 				<Box width={24} flexShrink={0} justifyContent="flex-end">
 					{o.status === 'ok' ? <Text color="green">✓</Text> : o.status === 'err' ? <Text color="red">✗ {o.error}</Text> : o.status === 'skipped' ? <Text color="yellow">– {o.error}</Text> : o.status === 'interrupted' ? <Text color="red">! interrupted</Text> : <Text dimColor>option</Text>}
 				</Box>
@@ -644,6 +644,8 @@ export function Dashboard({engine}: {engine: Engine}) {
 			{task.command ? <Text wrap="truncate-end">command: <Text color="magenta">{task.command}</Text></Text> : null}
 			{task.items.some(i => i.inUse) ? <Text color="yellow" wrap="truncate-end">items in use by {task.items.find(i => i.inUse)!.inUse} are skipped; the rest can be cleaned</Text> : null}
 			{task.error ? <Text color="red" wrap="truncate-end">error: {task.error}</Text> : null}
+			{task.denied.length ? <Text color="yellow" wrap="wrap">no access to {task.denied.map(tilde).join(', ')}: allow your terminal in System Settings → Privacy & Security → Full Disk Access (see Analysis)</Text> : null}
+			{task.items.some(i => i.refills) ? <Text dimColor wrap="truncate-end">↻ {task.items.every(i => i.refills) ? 'fills up again with use: the space is free only for a while' : 'some items fill up again with use; the rest stays free'}</Text> : null}
 			{task.notes.map((n, k) => <Text key={k} dimColor wrap="truncate-end">{n}</Text>)}
 		</>
 	) : null;
@@ -733,6 +735,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 			</Box>
 		);
 	};
+	const refill = refillKb(selected);
 	const unknown = selected.filter(i => i.kb === null).length;
 	const review = selected.filter(i => !i.recommended && !i.manual).length;
 	const manual = selected.filter(i => i.manual);
@@ -743,6 +746,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		<>
 			<Text>{countItems(selected.length)} in {tasksOf(selected).length} tasks</Text>
 			<Text>to clean <Text bold color="green">~{humanKb(kbOf(selected))}</Text>{unknown ? ` + ${unknown} command${unknown === 1 ? '' : 's'} of unknown size` : ''}</Text>
+			{refill ? <Text>~{humanKb(kbOf(selected) - refill)} stays free, ~{humanKb(refill)} fills up again with use (↻)</Text> : null}
 			{review ? <Text color="yellow">{countItems(review)} marked review</Text> : <Text> </Text>}
 			{manual.length ? <>
 				<Text> </Text>
@@ -758,7 +762,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 				<Text dimColor>{thin.selected ? 'T: keep the snapshots' : 'T: thin them too, to free it now (local versions go)'}</Text>
 			</> : null}
 		</>,
-		'Run (Enter)', 'Cancel (Esc)', manual.length ? 'red' : 'green', (thin ? (thin.selected ? 6 : 7) : 3) + manualLines,
+		'Run (Enter)', 'Cancel (Esc)', manual.length ? 'red' : 'green', (thin ? (thin.selected ? 6 : 7) : 3) + (refill ? 1 : 0) + manualLines,
 	) : phase === 'stop' ? modal(
 		'Stop the cleanup?',
 		<>

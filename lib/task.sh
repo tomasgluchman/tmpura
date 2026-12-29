@@ -6,6 +6,9 @@
 #   RECOMMENDED   yes = harmless to delete (caches, temp files, old versions), no = review first (default no)
 #   RISK_NOTE     what can go wrong
 #   COMMAND       command shown to the user (optional)
+#   REFILLS       yes = the space is taken again as the app or tool is used (a cache), no = it stays free (old
+#                 versions, leftovers). Default yes in the section caches, else no. For one member of a
+#                 task: `REFILLS=no member_cmd …`
 #   OS            platforms the task runs on, as in Node's process.platform: "darwin", "darwin linux" (default: all)
 #   BLOCKED_BY    `pgrep -f` pattern of an app; items it has open are never touched (optional)
 #   BLOCKED_NAME  display name of that app
@@ -15,6 +18,8 @@
 #   scan()        prints items with `sized`, `item_cmd` or `option_cmd`; exit code 0, also when the
 #                 tool is missing (`command -v x >/dev/null || return 0`), anything else is a scan error
 #                 For what the BLOCKED_BY app removes itself when it starts, pipe the paths into `on_restart`.
+#                 `readable <folder> || return 0` first when macOS may block the folder: it reports "no access".
+#                 `has <tool> || return 0` instead of command -v for tools Apple ships as a stub (pip3, python3).
 #   run_cmd()     runs the command behind item "@" (item_cmd), or "@@<name>" (member_cmd) or "@<name>"
 #                 (option_cmd) with <name> as $1
 #   run_item()    handles one item (default: "@…" → run_cmd, otherwise safe_rm)
@@ -23,8 +28,9 @@
 #
 # Protocol, tab-separated lines:
 #   <task> meta  → <key>\t<value>
-#   <task> scan  → item\t<kB|->\t<yes|no|manual>\t<id>\t<in use by>[\t<label>[\t<detail>]] · note\t<text>
-#                · restart\t<kB>\t<exact|rough>\t<text> (printed by on_restart)
+#   <task> scan  → item\t<kB|->\t<yes|no|manual>\t<id>\t<in use by>[\t<label>[\t<detail>[\t<yes|no>]]] · note\t<text>
+#                  (the last field: REFILLS of this item)
+#                · restart\t<kB>\t<exact|rough>\t<text> (printed by on_restart) · denied\t<path> (printed by readable)
 #   <task> run   ← item ids separated by NUL on stdin
 #                → start\t<id> · ok\t<id> · err\t<id>\t<text> · skip\t<id>\t<reason>
 #                  (skip: the item is in use, or run_item ended it with skip_item)
@@ -45,6 +51,7 @@ export HOMEBREW_NO_AUTO_UPDATE=1
 # brew cleanup and brew uninstall would otherwise also uninstall dependencies nobody selected.
 export HOMEBREW_NO_AUTOREMOVE=1
 : "${SECTION:=caches}" "${RECOMMENDED:=no}" "${RISK_NOTE:=}" "${COMMAND:=}" "${OS:=}"
+: "${REFILLS:=$([ "$SECTION" = caches ] && echo yes || echo no)}"
 : "${BLOCKED_BY:=}" "${BLOCKED_NAME:=$BLOCKED_BY}" "${BLOCKED_ALL:=no}" "${TIMEOUT:=900}"
 
 # ---------- helpers for tasks ----------
@@ -52,6 +59,28 @@ export HOMEBREW_NO_AUTOREMOVE=1
 children() { find "$1" -mindepth 1 -maxdepth 1 -print0 2>/dev/null; }
 dir_kb() { du -sk "$@" 2>/dev/null | awk '{s += $1} END {print s + 0}'; }
 note() { printf 'note\t%s\n' "$*"; }
+
+# True when the folder is there and can be listed. macOS privacy protection (Downloads, Desktop, Documents, the
+# Trash, …) makes a blocked folder look empty to find and du: report it instead of finding nothing.
+# Call it on its own, not in a pipe: it prints a protocol line.
+readable() { # <folder>
+  [ -d "$1" ] || return 1
+  ls "$1" >/dev/null 2>&1 && return 0
+  printf 'denied\t%s\n' "$1"
+  return 1
+}
+
+# command -v, but false for Apple's stubs in /usr/bin (pip3, python3, …) while no developer tools are installed:
+# running one would open the "install the command line developer tools" window.
+has() { # <tool>
+  local path
+  path=$(command -v "$1") || return 1
+  case "$path" in /usr/bin/*) ! command -v xcode-select >/dev/null || xcode-select -p >/dev/null 2>&1 ;; esac
+}
+
+# du's messages about files it may not read (not about files that vanished meanwhile).
+UNREADABLE='Operation not permitted|Permission denied'
+PARTLY="part of it cannot be read, so the size is a minimum and cleaning it can fail"
 
 # Files the BLOCKED_BY app has open go to $OPEN_LIST, one per line; "*" when they can't be listed
 # (everything then counts as in use). Empty $OPEN_LIST = the app isn't running. Called again before
@@ -92,16 +121,25 @@ on_restart() { # <what goes away> [rough]
 }
 
 # NUL-separated paths on stdin → item lines with size. Paths with a tab, newline or carriage return
-# are skipped: the protocol is line based and a cut path could point elsewhere.
+# are skipped: the protocol is line based and a cut path could point elsewhere. An item that is partly
+# unreadable is never recommended, and says why.
 sized() { # [yes|no] — recommended
-  local p kb use
+  local p kb use errors rec
+  errors=$(mktemp "${TMPDIR:-/tmp}/tmpura.XXXXXX") || return 1
   while IFS= read -r -d '' p; do
     case "$p" in *$'\n'*|*$'\t'*|*$'\r'*) continue ;; esac
     printf '%s\0' "$p"
-  done | xargs -0 du -sk 2>/dev/null | while IFS=$'\t' read -r kb p; do
+  done | xargs -0 du -sk 2>"$errors" | while IFS=$'\t' read -r kb p; do
     use=""; in_use "$p" && use=$BLOCKED_NAME
-    printf 'item\t%s\t%s\t%s\t%s\n' "$kb" "${1:-$RECOMMENDED}" "$p" "$use"
+    rec=${1:-$RECOMMENDED}
+    # du names the file: "<path>: …" or "<path>/…" (GNU: "'<path>': …")
+    if [ -s "$errors" ] && grep -E "$UNREADABLE" "$errors" | grep -qF -e "$p/" -e "$p:" -e "$p'"; then
+      printf 'item\t%s\tno\t%s\t%s\t\t%s\n' "$kb" "$p" "$use" "$PARTLY"
+    else
+      printf 'item\t%s\t%s\t%s\t%s\n' "$kb" "$rec" "$p" "$use"
+    fi
   done
+  rm -f "$errors"
 }
 
 # Item run by run_cmd. Size 0 means there is nothing to do.
@@ -121,14 +159,21 @@ line() { printf '%s' "$*" | tr '\t\r\n' '   '; }
 member_cmd() { # <name> <label> <kB|-> <yes|no|manual> [detail] [in use by] — runs run_cmd <name>
   [ "$3" = 0 ] && return 0
   local use=${6:-}; [ -z "$use" ] && in_use @ && use=$BLOCKED_NAME
-  printf 'item\t%s\t%s\t@@%s\t%s\t%s\t%s\n' "$3" "$4" "$1" "$use" "$(line "$2")" "$(line "${5:-}")"
+  printf 'item\t%s\t%s\t@@%s\t%s\t%s\t%s\t%s\n' "$3" "$4" "$1" "$use" "$(line "$2")" "$(line "${5:-}")" "$REFILLS"
 }
 member_path() { # <path> <label> <yes|no|manual> [detail] [in use by]
-  local use=${5:-}
+  local use=${5:-} rec=$3 detail=${4:-} out
   case "$1" in *$'\n'*|*$'\t'*|*$'\r'*) return 0 ;; esac
   [ -e "$1" ] || return 0
   [ -z "$use" ] && in_use "$1" && use=$BLOCKED_NAME
-  printf 'item\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(dir_kb "$1")" "$3" "$1" "$use" "$(line "$2")" "$(line "${4:-}")"
+  out=$(du -sk "$1" 2>&1) # the total is the last line, after any messages
+  if printf '%s\n' "$out" | grep -qE "^du: .*($UNREADABLE)"; then
+    [ "$rec" = yes ] && rec=no
+    detail="${detail:+$detail; }$PARTLY"
+  fi
+  out=$(printf '%s\n' "$out" | tail -1 | cut -f1)
+  case "$out" in ''|*[!0-9]*) out=- ;; esac
+  printf 'item\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$out" "$rec" "$1" "$use" "$(line "$2")" "$(line "$detail")" "$REFILLS"
 }
 
 # Optional extra command, shown under the task as "also: <label>" and never selected by the recommended
@@ -208,7 +253,7 @@ declare -F run_item >/dev/null || run_item() { if [ "${1:0:1}" = @ ]; then set -
 case "${1:-}" in
   meta)
     printf '%s\t%s\n' title "$TITLE" section "$SECTION" recommended "$RECOMMENDED" riskNote "$RISK_NOTE" \
-      command "$COMMAND" os "$OS" blockedBy "$BLOCKED_BY" blockedName "$BLOCKED_NAME" timeout "$TIMEOUT"
+      command "$COMMAND" os "$OS" blockedBy "$BLOCKED_BY" blockedName "$BLOCKED_NAME" refills "$REFILLS" timeout "$TIMEOUT"
     ;;
   scan)
     list_open_files

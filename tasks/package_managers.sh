@@ -12,23 +12,36 @@ CARGO="${CARGO_HOME:-$HOME/.cargo}"
 GRADLE="${GRADLE_USER_HOME:-$HOME/.gradle}/caches"
 PODS="$HOME/Library/Caches/CocoaPods"
 MAVEN="$HOME/.m2/repository"
+# The folder a tool says it uses (its config can move it), else the usual one. Asked from the home folder:
+# a project's own settings must not count.
+folder_of() { # <usual folder> <command>...
+  local usual=$1 dir; shift
+  dir=$(cd "$HOME" && "$@" 2>/dev/null | tail -1)
+  case "$dir" in /?*) printf '%s' "${dir%/}" ;; *) printf '%s' "$usual" ;; esac
+}
+npm_dir() {
+  if command -v npm >/dev/null; then folder_of "$HOME/.npm" npm config get cache; else printf '%s' "$HOME/.npm"; fi
+}
+bun_dir() { folder_of "${BUN_INSTALL_CACHE_DIR:-${BUN_INSTALL:-$HOME/.bun}/install/cache}" bun pm cache; }
 npm_old() { # npm logs and npx packages older than 30 days, NUL-separated
-  { find "$HOME/.npm/_logs" -type f -mtime +30 -print0
-    find "$HOME/.npm/_npx" -mindepth 1 -maxdepth 1 -mtime +30 -print0; } 2>/dev/null
+  local dir; dir=$(npm_dir)
+  case "$dir" in "$HOME"/?*) ;; *) return 0 ;; esac # safe_rm deletes only in the home folder
+  { find "$dir/_logs" -type f -mtime +30 -print0
+    find "$dir/_npx" -mindepth 1 -maxdepth 1 -mtime +30 -print0; } 2>/dev/null
 }
 cargo_busy() { pgrep -x cargo >/dev/null 2>&1 && echo cargo; }
 gradle_busy() { pgrep -f GradleDaemon >/dev/null 2>&1 && echo "Gradle (gradle --stop ends it)"; }
 maven_busy() { pgrep -f org.codehaus.plexus.classworlds.launcher.Launcher >/dev/null 2>&1 && echo Maven; }
 size() { dir_kb "$@"; }
 scan() {
-  if command -v npm >/dev/null; then member_cmd npm "npm (npm cache clean)" "$(size "$HOME/.npm/_cacache")" yes; fi
+  if command -v npm >/dev/null; then member_cmd npm "npm (npm cache clean)" "$(size "$(npm_dir)/_cacache")" yes; fi
   member_cmd npm-old "npm logs and npx packages older than 30 days" "$(npm_old | xargs -0 du -sk 2>/dev/null | awk '{s += $1} END {print s + 0}')" yes
-  if command -v pnpm >/dev/null; then member_cmd pnpm "pnpm, packages no project uses (pnpm store prune)" - yes; fi
+  if command -v pnpm >/dev/null; then REFILLS=no member_cmd pnpm "pnpm, packages no project uses (pnpm store prune)" - yes; fi
   member_cmd yarn "Yarn 1" "$(size "$YARN")" yes
   member_cmd yarn-berry "Yarn 2 and newer" "$(size "$YARN_BERRY")" no "projects with Plug'n'Play run straight from this folder: they fail until you run yarn install in them"
-  if command -v pip3 >/dev/null; then member_cmd pip "pip (pip3 cache purge)" "$(size "$(pip3 cache dir 2>/dev/null)")" yes; fi
-  if command -v uv >/dev/null; then member_cmd uv "uv (uv cache clean)" "$(size "$(uv cache dir 2>/dev/null)")" yes; fi
-  if command -v bun >/dev/null; then member_cmd bun "bun (bun pm cache)" "$(size "$HOME/.bun/install/cache")" yes; fi
+  if has pip3; then member_cmd pip "pip (pip3 cache purge)" "$(size "$(folder_of "$HOME/Library/Caches/pip" pip3 cache dir)")" yes; fi
+  if command -v uv >/dev/null; then member_cmd uv "uv (uv cache clean)" "$(size "$(folder_of "$HOME/.cache/uv" uv cache dir)")" yes; fi
+  if command -v bun >/dev/null; then member_cmd bun "bun (bun pm cache)" "$(size "$(bun_dir)")" yes; fi
   member_cmd deno "Deno, downloaded and compiled modules" "$(size "$DENO/npm" "$DENO/remote" "$DENO/gen")" yes "data that apps saved with Deno (localStorage, KV) is kept"
   if command -v go >/dev/null; then
     member_cmd go "Go build cache (go clean -cache)" "$(size "$(go env GOCACHE)")" yes
@@ -53,7 +66,7 @@ run_cmd() {
     pnpm) pnpm store prune ;;
     yarn) clean_paths "$YARN" ;;
     yarn-berry) clean_paths "$YARN_BERRY" ;;
-    pip) pip3 cache purge ;;
+    pip) has pip3 || skip_item "pip3 is no longer installed"; pip3 cache purge ;;
     uv) uv cache clean ;;
     bun) bun pm cache rm ;;
     deno) clean_paths "$DENO/npm" "$DENO/remote" "$DENO/gen" ;;

@@ -34,6 +34,7 @@ Scans every task; deletes nothing.
                                         // the protocol, as `task test` words it) or the task's meta is
                                         // invalid (then it is not scanned); its items may be incomplete
     "notes": [],                        // remarks of the scan
+    "denied": [],                       // folders macOS does not let the scan read: what they hold is missing
     "items": [{
       "id": "@",                        // a path, "@" (the task's command), "@@<name>" (one
                                         // of several commands in the task) or "@<name>" (an option)
@@ -42,14 +43,15 @@ Scans every task; deletes nothing.
       "recommended": true,
       "manual": false,                  // gone for good or slow to get back: no level selects it, only
                                         // the user, by name
+      "refills": false,                 // a cache that fills up again with use: free only for a while
       "detail": "",                     // why it may be safe to clean and what is lost, if the task says
       "inUse": null,                    // name of the app that has it open: it will not be cleaned
       "option": false                   // an optional extra command, never selected with its task
     }]
   }],
   "estimate": {                         // the same selection as Ctrl+R and Ctrl+A in the dashboard
-    "recommended": {"items": 8, "kb": 1354036, "unknownSize": 2},
-    "all": {"items": 326, "kb": 11362120, "unknownSize": 5}
+    "recommended": {"items": 8, "kb": 1354036, "refillsKb": 1048576, "unknownSize": 2},
+    "all": {"items": 326, "kb": 11362120, "refillsKb": 2097152, "unknownSize": 5}
   },
   "restart": [{                         // apps to quit or restart to free space, from 200 MB, largest first;
                                         // not part of the estimate
@@ -91,6 +93,9 @@ advice needs a scan: it is in `scan --json`, and the first finding of a scan-onl
   }]
 }
 ```
+
+A finding titled "The analysis is incomplete" means the analysis failed or took too long; the exit code is
+then `1`. "No access to …" lists the folders macOS blocks.
 
 ## Selection: `tmpura clean --select <file|-> --dry-run`
 
@@ -158,7 +163,7 @@ no plan and no log.
   "update": null,                       // a newer tmpura version, if known
   "summary": {
     "items": 12, "expectedKb": 2400000,
-    "cleaned": {"items": 10, "expectedKb": 2300000},   // dry run: would be cleaned
+    "cleaned": {"items": 10, "expectedKb": 2300000, "refillsKb": 1048576},   // dry run: would be cleaned
     "recommended": {"items": 11, "expectedKb": 2350000},
     "failed": 1, "skipped": 1, "interrupted": 0, "stoppedByUser": false,
     "free": {"beforeKb": 16000000, "afterKb": 18100000, "freedKb": 2100000,
@@ -168,6 +173,7 @@ no plan and no log.
   "lowFreed": [],                       // possible causes when notFreeKb is set
   "sudo": [{"task": "…", "command": "sudo …", "warning": "…"}],   // for the user to run; never run them
   "scanErrors": [{"task": "…", "title": "…", "error": "…"}],
+  "denied": [],                         // folders tmpura may not read
   "findings": null,                     // scan-only: the analysis findings, as in analyze
   "items": [{
     "task": "brew_cleanup", "taskTitle": "Homebrew: old versions and downloads", "id": "@", "name": "brew cleanup --prune=30",
@@ -178,7 +184,7 @@ no plan and no log.
     "expectedKb": 1048576,              // size from the scan
     "freedKb": 1040000,                 // change of free space while it ran; null if it did not run.
                                         // Noisy (other writes, snapshots): not what the item freed
-    "recommended": true, "manual": false, "detail": "", "riskNote": "…"   // as in scan
+    "recommended": true, "manual": false, "refills": false, "detail": "", "riskNote": "…"   // as in scan
   }],
   "log": ["== cleanup ==", "…"]
 }
@@ -243,8 +249,9 @@ code `0` when `ok`, `1` when there are problems.
                                         // null when the syntax check failed
   "scan": {                             // null when meta failed or the task is for another OS
     "ok": false, "error": null,         // error: the scan's exit code or error output
-    "items": [{"id": "@", "label": "", "kb": 1024, "recommended": true, "manual": false, "detail": "", "inUse": null, "option": false}],
+    "items": [{"id": "@", "label": "", "kb": 1024, "recommended": true, "manual": false, "refills": true, "detail": "", "inUse": null, "option": false}],
     "notes": [],
+    "denied": [],                       // folders it may not read
     "restart": [],                      // on_restart lines: {"kb", "exact", "text"}
     "invalidLines": [{"line": 2, "text": "item\t12\tmaybe\t/Users/me/x\t", "problem": "recommended \"maybe\" must be yes or no"}]
   }

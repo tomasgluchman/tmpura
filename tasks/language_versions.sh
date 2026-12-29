@@ -4,6 +4,7 @@ SECTION=installs; OS=darwin
 RISK_NOTE="projects that need a removed version fail until you install it again; packages installed globally in it are gone"
 NVM="${NVM_DIR:-$HOME/.nvm}"
 PYENV="${PYENV_ROOT:-$HOME/.pyenv}"
+UNSEARCHED=""
 RUSTUP="${RUSTUP_HOME:-$HOME/.rustup}"
 # The default and the newest version of each tool are never offered.
 newest() { sort -t. -k1,1n -k2,2n -k3,3n | tail -1; }
@@ -28,7 +29,7 @@ asked_by() { # <version> <file name pattern>
 reason() { # <project file, '' = none> <names of version files>
   local tilde="~"
   if [ -n "$1" ]; then printf 'NEEDED: %s asks for it' "${1/#$HOME/$tilde}"
-  else printf 'not the default, and no %s asks for it (searched 4 folders deep)' "$2"; fi
+  else printf 'not the default, and no %s asks for it (searched 4 folders deep%s)' "$2" "$UNSEARCHED"; fi
 }
 # A process runs a program of this version.
 running() { [ -n "$(lsof -t -- "$1/bin/"* 2>/dev/null | head -1)" ] && echo "a running program"; }
@@ -95,6 +96,11 @@ rust_versions() {
 }
 scan() {
   if [ ! -d "$NVM/versions/node" ] && [ ! -d "$PYENV/versions" ] && [ ! -d "$RUSTUP/toolchains" ]; then return 0; fi
+  # A project in a folder macOS blocks could still ask for a version: say that it was not searched.
+  local d
+  for d in Desktop Documents Downloads; do
+    readable "$HOME/$d" || { [ ! -d "$HOME/$d" ] || UNSEARCHED="$UNSEARCHED, but not in ~/$d: no access"; }
+  done
   FILES=$(version_files)
   node_versions
   python_versions
