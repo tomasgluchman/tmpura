@@ -28,8 +28,8 @@
 #
 # Protocol, tab-separated lines:
 #   <task> meta  → <key>\t<value>
-#   <task> scan  → item\t<kB|->\t<yes|no|manual>\t<id>\t<in use by>[\t<label>[\t<detail>[\t<yes|no>]]] · note\t<text>
-#                  (the last field: REFILLS of this item)
+#   <task> scan  → item\t<kB|->\t<yes|no|manual>\t<id>\t<in use by>[\t<label>[\t<detail>[\t<yes|no>[\t<yes|no>]]]] · note\t<text>
+#                  (the last two fields: REFILLS of this item; its size includes that of item "@")
 #                · restart\t<kB>\t<exact|rough>\t<text> (printed by on_restart) · denied\t<path> (printed by readable)
 #   <task> run   ← item ids separated by NUL on stdin
 #                → start\t<id> · ok\t<id> · err\t<id>\t<text> · skip\t<id>\t<reason>
@@ -57,7 +57,13 @@ export HOMEBREW_NO_AUTOREMOVE=1
 # ---------- helpers for tasks ----------
 
 children() { find "$1" -mindepth 1 -maxdepth 1 -print0 2>/dev/null; }
-dir_kb() { du -sk "$@" 2>/dev/null | awk '{s += $1} END {print s + 0}'; }
+# Size of folders and files together, in kB. When part of them cannot be read, the size is only a minimum: the next
+# item_cmd, member_cmd or option_cmd then says so and is not recommended. So measure right before the item's line.
+dir_kb() { # <path>...
+  local out; out=$(du -sk "$@" 2>&1)
+  [ -n "$PARTLY_FLAG" ] && printf '%s\n' "$out" | grep -qE "^du: .*($UNREADABLE)" && echo partly >"$PARTLY_FLAG"
+  printf '%s\n' "$out" | awk -F '\t' '$1 ~ /^[0-9]+$/ {s += $1} END {print s + 0}'
+}
 note() { printf 'note\t%s\n' "$*"; }
 
 # True when the folder is there and can be listed. macOS privacy protection (Downloads, Desktop, Documents, the
@@ -81,6 +87,22 @@ has() { # <tool>
 # du's messages about files it may not read (not about files that vanished meanwhile).
 UNREADABLE='Operation not permitted|Permission denied'
 PARTLY="part of it cannot be read, so the size is a minimum and cleaning it can fail"
+# dir_kb runs in a subshell, so it tells the next command item through this file (set during a scan).
+PARTLY_FLAG=""
+
+# For command items: takes over what dir_kb found out. Changes kb, rec and detail of its caller; false when the
+# size is 0, so there is nothing to clean.
+measured() {
+  if [ -n "$PARTLY_FLAG" ] && [ -s "$PARTLY_FLAG" ]; then
+    : >"$PARTLY_FLAG"
+    [ "$kb" = 0 ] && kb=- # nothing of it could be read: unknown, not empty
+    [ "$rec" = yes ] && rec=no
+    detail="${detail:+$detail; }$PARTLY"
+  fi
+  [ "$kb" != 0 ]
+}
+
+trap 'rm -f ${OPEN_FILE:+"$OPEN_FILE"} ${PARTLY_FLAG:+"$PARTLY_FLAG"}' EXIT
 
 # Files the BLOCKED_BY app has open go to $OPEN_LIST, one per line; "*" when they can't be listed
 # (everything then counts as in use). Empty $OPEN_LIST = the app isn't running. Called again before
@@ -94,7 +116,6 @@ list_open_files() {
   [ $rc -eq 1 ] && return 0
   if [ -z "$OPEN_FILE" ]; then
     OPEN_FILE=$(mktemp "${TMPDIR:-/tmp}/tmpura.XXXXXX") || exit 1
-    trap 'rm -f "$OPEN_FILE"' EXIT
   fi
   OPEN_LIST=$OPEN_FILE
   : >"$OPEN_LIST"
@@ -144,9 +165,10 @@ sized() { # [yes|no] — recommended
 
 # Item run by run_cmd. Size 0 means there is nothing to do.
 item_cmd() { # [kB]
-  [ "${1:-}" = 0 ] && return 0
-  local use=""; in_use @ && use=$BLOCKED_NAME
-  printf 'item\t%s\t%s\t@\t%s\n' "${1:--}" "$RECOMMENDED" "$use"
+  local kb=${1:--} rec=$RECOMMENDED detail="" use=""
+  measured || return 0
+  in_use @ && use=$BLOCKED_NAME
+  printf 'item\t%s\t%s\t@\t%s\t\t%s\n' "$kb" "$rec" "$use" "$detail"
 }
 
 # One line of text for a label or detail.
@@ -157,9 +179,10 @@ line() { printf '%s' "$*" | tr '\t\r\n' '   '; }
 # selects it, the user picks it by hand. detail: why it may be safe to clean and what is lost.
 # in use by: names what uses it now; run_cmd and run_item must check that again.
 member_cmd() { # <name> <label> <kB|-> <yes|no|manual> [detail] [in use by] — runs run_cmd <name>
-  [ "$3" = 0 ] && return 0
-  local use=${6:-}; [ -z "$use" ] && in_use @ && use=$BLOCKED_NAME
-  printf 'item\t%s\t%s\t@@%s\t%s\t%s\t%s\t%s\n' "$3" "$4" "$1" "$use" "$(line "$2")" "$(line "${5:-}")" "$REFILLS"
+  local kb=$3 rec=$4 detail=${5:-} use=${6:-}
+  measured || return 0
+  [ -z "$use" ] && in_use @ && use=$BLOCKED_NAME
+  printf 'item\t%s\t%s\t@@%s\t%s\t%s\t%s\t%s\n' "$kb" "$rec" "$1" "$use" "$(line "$2")" "$(line "$detail")" "$REFILLS"
 }
 member_path() { # <path> <label> <yes|no|manual> [detail] [in use by]
   local use=${5:-} rec=$3 detail=${4:-} out
@@ -178,10 +201,13 @@ member_path() { # <path> <label> <yes|no|manual> [detail] [in use by]
 
 # Optional extra command, shown under the task as "also: <label>" and never selected by the recommended
 # level: something you want only sometimes (a deeper clean, a forced one). Runs run_cmd <name>.
-option_cmd() { # <name> <label> [kB]
-  [ "${3:-}" = 0 ] && return 0
-  local use=""; in_use @ && use=$BLOCKED_NAME
-  printf 'item\t%s\tno\t@%s\t%s\t%s\n' "${3:--}" "$1" "$use" "$2"
+# yes as the last argument: it also cleans what the task's own item (item_cmd) does and its size includes that
+# item's, so a total with both selected counts it once.
+option_cmd() { # <name> <label> [kB] [yes|no]
+  local kb=${3:--} rec=no detail="" use=""
+  measured || return 0
+  in_use @ && use=$BLOCKED_NAME
+  printf 'item\t%s\t%s\t@%s\t%s\t%s\t%s\t%s\t%s\n' "$kb" "$rec" "$1" "$use" "$2" "$detail" "$REFILLS" "${4:-no}"
 }
 
 # Chrome's copies of itself in the per-user /var/folders/…/X (see tasks/chrome_clones.sh); empty if unknown.
@@ -256,6 +282,7 @@ case "${1:-}" in
       command "$COMMAND" os "$OS" blockedBy "$BLOCKED_BY" blockedName "$BLOCKED_NAME" refills "$REFILLS" timeout "$TIMEOUT"
     ;;
   scan)
+    PARTLY_FLAG=$(mktemp "${TMPDIR:-/tmp}/tmpura.XXXXXX") || exit 1
     list_open_files
     scan # its exit code is the scan's result: non-zero is a scan error
     ;;

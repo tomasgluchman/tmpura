@@ -26,9 +26,9 @@ scan() {
   kb=$(would_free --prune=30)
   all=$(would_free --prune=all -s)
   item_cmd "$kb"
-  # The option's size is what it frees on top of the item above.
-  case "$kb$all" in *-*) ;; *) all=$((all > kb ? all - kb : 0)) ;; esac
-  option_cmd all "also all downloads and every old version (brew cleanup --prune=all -s)" "$all"
+  # The option cleans what the item above does too: offered only when it frees more.
+  case "$kb$all" in *-*) ;; *) [ "$all" -gt "$kb" ] || all=0 ;; esac
+  option_cmd all "also all downloads and every old version, basic cleanup included (brew cleanup --prune=all -s)" "$all" yes
   cellar=$(brew --cellar)
   unneeded | while IFS= read -r name; do
     option_cmd "uninstall:$name" "also uninstall $name, a dependency nothing needs now (brew uninstall)" "$(dir_kb "$cellar/$name")"

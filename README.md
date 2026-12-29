@@ -156,7 +156,8 @@ An item tmpura can read only in part is never recommended. A scan that takes too
 found until then is listed, but no level selects it.
 
 **Space that stays free, and space that does not.** `↻` marks caches that fill up again as you use the app or tool.
-Everything else (old versions, leftovers) stays free. The confirmation before a run shows both amounts.
+Everything else (old versions, leftovers) stays free. The confirmation before a run shows how much of the total is such caches. Items that go to the Trash take their
+space until you empty it.
 
 ## Levels and options
 

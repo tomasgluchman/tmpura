@@ -6,7 +6,7 @@
 import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import {hostname} from 'node:os';
 import {join} from 'node:path';
-import {ACCESS_HELP, blockLines, Engine, findingsJson, humanKb, refillKb, isOption, type Item, type Level, LOG_DIR, PATHS, REPORT_DIR, SCHEMA, SECTIONS, systemInfo, type Task, VERSION} from './engine.ts';
+import {ACCESS_HELP, blockLines, Engine, findingsJson, humanKb, refillKb, sumKb, isOption, type Item, type Level, LOG_DIR, PATHS, REPORT_DIR, SCHEMA, SECTIONS, systemInfo, type Task, VERSION} from './engine.ts';
 import {stopOnSignal} from './headless.ts';
 import {ID, loadPlan, type Plan, planChanged, readSelection, select, type Wanted} from './plan.ts';
 import {restartBlock} from './restart.ts';
@@ -31,7 +31,6 @@ const fail = (message: string, code = 1) => {
 	console.error(`tmpura: ${message}`);
 	return code;
 };
-const kbOf = (list: Item[]) => list.reduce((s, i) => s + (i.kb ?? 0), 0);
 const header = (kind: string) => ({schema: SCHEMA, kind, tmpura: VERSION, host: hostname()});
 
 export async function cli(command: string, args: string[], o: Options): Promise<number> {
@@ -77,7 +76,7 @@ const taskJson = (t: Task) => ({
 	error: t.error ?? null,
 	notes: t.notes,
 	denied: t.denied,
-	items: t.items.map(i => ({id: i.id, label: i.label, kb: i.kb, recommended: i.recommended, manual: i.manual, refills: i.refills, detail: i.detail, inUse: i.inUse || null, option: isOption(i)})),
+	items: t.items.map(i => ({id: i.id, label: i.label, kb: i.kb, recommended: i.recommended, manual: i.manual, refills: i.refills, includes: i.includes?.id ?? null, detail: i.detail, inUse: i.inUse || null, option: isOption(i)})),
 });
 
 async function scan(json: boolean) {
@@ -89,7 +88,7 @@ async function scan(json: boolean) {
 	const estimate = Object.fromEntries((['recommended', 'all'] as Level[]).map(level => {
 		engine.select(level);
 		const list = engine.selected();
-		return [level, {items: list.length, kb: kbOf(list), refillsKb: refillKb(list), unknownSize: list.filter(i => i.kb === null).length}];
+		return [level, {items: list.length, kb: sumKb(list), refillsKb: refillKb(list), unknownSize: list.filter(i => i.kb === null).length}];
 	}));
 	if (json) await print({...header('scan'), system: systemInfo(), freeKb: engine.freeNow, tasks: engine.tasks.map(taskJson), estimate, restart: engine.restarts});
 	else {
@@ -97,7 +96,7 @@ async function scan(json: boolean) {
 		let section = '';
 		for (const t of engine.tasks) {
 			if (t.section !== section) lines.push(`\n${SECTIONS[(section = t.section)]}`);
-			const state = t.error ? `error: ${t.error}` : t.items.length ? `${t.items.length} item(s), ${humanKb(kbOf(t.items))}${t.items.some(i => i.inUse) ? ', some in use' : ''}` : t.denied.length ? 'no access' : 'nothing';
+			const state = t.error ? `error: ${t.error}` : t.items.length ? `${t.items.length} item(s), ${humanKb(sumKb(t.items))}${t.items.some(i => i.inUse) ? ', some in use' : ''}` : t.denied.length ? 'no access' : 'nothing';
 			lines.push(`  ${t.title} [${t.id}]${t.recommended ? ' (recommended)' : ''}: ${state}`);
 		}
 		const line = (l: string) => `${l}: ${estimate[l].items} item(s), ~${humanKb(estimate[l].kb)}${estimate[l].refillsKb ? ` (~${humanKb(estimate[l].refillsKb)} fills up again with use)` : ''}${estimate[l].unknownSize ? `, ${estimate[l].unknownSize} of unknown size` : ''}`;
@@ -237,7 +236,7 @@ async function taskTest(file: string, json: boolean) {
 	if (json) await print({...header('task-test'), ...t});
 	else {
 		const v = t.meta?.values ?? {};
-		const kb = t.scan?.items.reduce((s, i) => s + (i.kb ?? 0), 0) ?? 0;
+		const kb = t.scan?.items.reduce((s, i) => s + (i.kb ?? 0) - (i.includes ? Math.min(i.kb ?? 0, t.scan!.items.find(m => m.id === i.includes)?.kb ?? 0) : 0), 0) ?? 0;
 		const lines = [
 			`task ${t.id}: ${t.file}`,
 			`  syntax  ${t.syntax.ok ? 'ok' : 'failed'}`,

@@ -29,6 +29,7 @@ export interface Item {
 	recommended: boolean;
 	manual: boolean; // gone for good or slow to get back: no level selects it, only the user, one by one
 	refills: boolean; // cleaning it frees space only for a while: it fills up again with use (a cache)
+	includes?: Item; // the task's own item ("@"), when this option's size contains it: sumKb counts it once
 	detail: string; // why it may be safe to clean and what is lost, '' = see the task's risk note
 	inUse: string; // name of the app that has it open, '' = free
 	created: number | null; // ms, for paths only
@@ -119,6 +120,7 @@ export const signedKb = (kb: number) => (kb < 0 ? `−${humanKb(-kb)}` : `+${hum
 /** Analysis findings as plain lines. */
 export const blockLines = (blocks: Block[]) => blocks.flatMap(b => [
 	`${b.level === 'warn' ? '!' : '•'} ${b.title}`,
+	...b.text.map(t => `    ${t}`),
 	...b.bars.map(bar => `    ${bar.segments.map(x => `${x.label} ${humanKb(x.kb)}`).join(' · ')} (${bar.caption})`),
 	...(b.command ? [`    $ ${b.command}`] : []),
 	...b.rows.map(r => `    ${r.label}`),
@@ -140,8 +142,14 @@ export const findingsJson = (blocks: Block[]) => blocks.map(b => ({
 export const ACCESS_HELP = 'macOS does not let tmpura read there, so what these folders hold is missing from the results. To allow it: System Settings → Privacy & Security → Full Disk Access, turn on your terminal app, then quit the terminal and open it again.';
 const ACCESS_COMMAND = 'open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"';
 
+/** kB of the items together (unknown sizes count as 0). An option that includes another item of the list counts it once. */
+export const sumKb = (items: Item[]) => {
+	const all = new Set(items);
+	return items.reduce((s, i) => s + (i.kb ?? 0) - (i.includes && all.has(i.includes) ? Math.min(i.kb ?? 0, i.includes.kb ?? 0) : 0), 0);
+};
+
 /** kB of the items that fill up again with use. */
-export const refillKb = (items: Item[]) => items.reduce((s, i) => s + (i.refills ? i.kb ?? 0 : 0), 0);
+export const refillKb = (items: Item[]) => sumKb(items.filter(i => i.refills));
 
 export const humanKb = (kb: number | null) => {
 	if (kb === null) return '?';
@@ -236,7 +244,7 @@ export function metaProblems(v: Record<string, string>) {
 }
 
 export type ScanLine =
-	| {kind: 'item'; id: string; label: string; kb: number | null; recommended: boolean; manual: boolean; detail: string; inUse: string; refills?: boolean}
+	| {kind: 'item'; id: string; label: string; kb: number | null; recommended: boolean; manual: boolean; detail: string; inUse: string; refills?: boolean; includesMain: boolean}
 	| {kind: 'denied'; path: string}
 	| {kind: 'note'; text: string}
 	| {kind: 'restart'; kb: number; exact: boolean; text: string}
@@ -256,16 +264,17 @@ export function scanLine(f: string[], seen: Set<string>): ScanLine {
 	}
 	if (f[0] === 'denied') return f.length === 2 && f[1].startsWith('/') ? {kind: 'denied', path: f[1]} : invalid('a denied line is denied<TAB><absolute path>');
 	if (f[0] !== 'item') return invalid('not an item, note, denied or restart line: print other output to stderr');
-	if (f.length < 5 || f.length > 8) return invalid(`an item line has 5 to 8 tab-separated fields, this one has ${f.length}`);
-	const [, kb, rec, id, inUse, label = '', detail = '', refills] = f;
+	if (f.length < 5 || f.length > 9) return invalid(`an item line has 5 to 9 tab-separated fields, this one has ${f.length}`);
+	const [, kb, rec, id, inUse, label = '', detail = '', refills, includesMain = 'no'] = f;
 	if (!/^(\d+|-)$/.test(kb)) return invalid(`size "${kb}" must be a number of kB or -`);
 	if (rec !== 'yes' && rec !== 'no' && rec !== 'manual') return invalid(`recommended "${rec}" must be yes, no or manual`);
 	if (refills !== undefined && refills !== 'yes' && refills !== 'no') return invalid(`refills "${refills}" must be yes or no`);
+	if (includesMain !== 'yes' && includesMain !== 'no') return invalid(`"includes @" ${JSON.stringify(includesMain)} must be yes or no`);
 	if (!id.startsWith('/') && !id.startsWith('@')) return invalid(`item id "${id}" must be an absolute path, @, @@<name> or @<name>`);
 	if (id.startsWith('/') && id.split('/').includes('..')) return invalid(`item id "${id}" must not contain ..`);
 	if (seen.has(id)) return invalid(`item id "${id}" is listed twice`);
 	seen.add(id);
-	return {kind: 'item', id, label, kb: kb === '-' ? null : Number(kb), recommended: rec === 'yes', manual: rec === 'manual', detail, inUse, ...(refills === undefined ? {} : {refills: refills === 'yes'})};
+	return {kind: 'item', id, label, kb: kb === '-' ? null : Number(kb), recommended: rec === 'yes', manual: rec === 'manual', detail, inUse, includesMain: includesMain === 'yes', ...(refills === undefined ? {} : {refills: refills === 'yes'})};
 }
 
 /** The message for an invalid scan line (line counts from 1). */
@@ -462,8 +471,9 @@ export class Engine {
 			const line = scanLine(f, seen);
 			n++;
 			if (line.kind === 'item') {
-				const {kind, ...item} = line;
-				t.items.push({refills: t.refills === 'yes', ...item, ...pathInfo(item.id), selected: false, status: 'pending'});
+				const {kind, includesMain, ...item} = line;
+				const main = includesMain && t.items.find(i => i.id === '@');
+				t.items.push({refills: t.refills === 'yes', ...item, ...(main ? {includes: main} : {}), ...pathInfo(item.id), selected: false, status: 'pending'});
 			} else if (line.kind === 'note') t.notes.push(line.text);
 			else if (line.kind === 'denied') t.denied.push(line.path);
 			else if (line.kind === 'restart') t.restarts.push(line);
@@ -528,11 +538,15 @@ export class Engine {
 
 	selectable = (i: Item) => !i.inUse && i.status === 'pending';
 
-	/** Selects every free item up to the level, deselects the rest. Manual items are never selected by a level. */
-	select(level: Level) {
+	/**
+	 * Selects every free item up to the level, deselects the rest. Manual items are never selected by a level.
+	 * only: the items to change (those the item list shows); the others keep their selection.
+	 */
+	select(level: Level, only?: Item[]) {
+		const shown = only && new Set(only);
 		for (const t of this.tasks)
 			// Items of a failed scan can still be selected by hand, never by a level.
-			for (const i of t.items) i.selected = this.selectable(i) && t.state !== 'error' && !i.manual && (level === 'all' || (level === 'recommended' && i.recommended));
+			for (const i of t.items) if (!shown || shown.has(i)) i.selected = this.selectable(i) && t.state !== 'error' && !i.manual && (level === 'all' || (level === 'recommended' && i.recommended));
 		this.onChange();
 	}
 
@@ -587,7 +601,7 @@ export class Engine {
 			if (!items.length || this.stopping) continue;
 			t.state = 'running';
 			this.current = {task: t};
-			this.note(`→ ${t.title} (${items.length} item${items.length === 1 ? '' : 's'}, ~${humanKb(items.reduce((s, i) => s + (i.kb ?? 0), 0))})`);
+			this.note(`→ ${t.title} (${items.length} item${items.length === 1 ? '' : 's'}, ~${humanKb(sumKb(items))})`);
 			if (this.dryRun) {
 				for (const i of items) {
 					if (this.stopping) break;
@@ -661,7 +675,7 @@ export class Engine {
 		this.current = null;
 		const stopped = selected.filter(i => i.status === 'pending').length;
 		if (this.stopping) this.note(`== stopped by the user, ${stopped} item${stopped === 1 ? '' : 's'} skipped ==`);
-		const expected = selected.filter(i => i.status === 'ok').reduce((s, i) => s + (i.kb ?? 0), 0);
+		const expected = sumKb(selected.filter(i => i.status === 'ok'));
 		if (!this.dryRun && expected >= LOW_FREED_MIN_KB && this.freeNow - this.freeAtRun < expected / 2) {
 			await new Promise(done => setTimeout(done, 2000)); // APFS frees space in the background
 			this.freeNow = freeKb();
@@ -719,7 +733,6 @@ export class Engine {
 		const finished = new Date();
 		const sys = systemInfo();
 		const user = userInfo();
-		const sum = (list: Item[]) => list.reduce((s, i) => s + (i.kb ?? 0), 0);
 		const taskOf = this.owners();
 		const ok = items.filter(i => i.status === 'ok');
 		const failed = items.filter(i => i.status === 'err');
@@ -759,6 +772,7 @@ export class Engine {
 				recommended: i.recommended,
 				manual: i.manual,
 				refills: i.refills,
+				includes: i.includes?.id ?? null,
 				detail: i.detail,
 				riskNote: t.riskNote,
 			};
@@ -781,9 +795,9 @@ export class Engine {
 			update: this.update ?? null,
 			summary: {
 				items: items.length,
-				expectedKb: sum(items),
-				cleaned: {items: ok.length, expectedKb: sum(ok), refillsKb: refillKb(ok)},
-				recommended: {items: recommended.length, expectedKb: sum(recommended)},
+				expectedKb: sumKb(items),
+				cleaned: {items: ok.length, expectedKb: sumKb(ok), refillsKb: refillKb(ok)},
+				recommended: {items: recommended.length, expectedKb: sumKb(recommended)},
 				failed: failed.length,
 				skipped: skipped.length,
 				interrupted: interrupted.length,
@@ -821,12 +835,12 @@ export class Engine {
 			'Summary',
 			'-------',
 			...(scanOnly ? [
-				`Found:       ${items.length} items, ~${humanKb(sum(items))}`,
-				`Recommended: ${recommended.length} items, ~${humanKb(sum(recommended))}`,
+				`Found:       ${items.length} items, ~${humanKb(sumKb(items))}`,
+				`Recommended: ${recommended.length} items, ~${humanKb(sumKb(recommended))}`,
 				`Free space:  ${humanKb(this.freeNow)}`,
 			] : [
-				`Items:       ${items.length}, ~${humanKb(sum(items))}`,
-				`${this.dryRun ? 'Would clean:' : 'Cleaned:    '} ${ok.length} items, ~${humanKb(sum(ok))}${refillKb(ok) ? ` (~${humanKb(refillKb(ok))} of it caches that fill up again with use)` : ''}`,
+				`Items:       ${items.length}, ~${humanKb(sumKb(items))}`,
+				`${this.dryRun ? 'Would clean:' : 'Cleaned:    '} ${ok.length} items, ~${humanKb(sumKb(ok))}${refillKb(ok) ? ` (~${humanKb(refillKb(ok))} of it caches that fill up again with use)` : ''}`,
 				`Failed:      ${failed.length}`,
 				`Skipped:     ${skipped.length}${this.stopping ? ' (stopped by the user)' : ''}`,
 				...(interrupted.length ? [`Interrupted: ${interrupted.length} (may be partly cleaned; running them again is safe)`] : []),

@@ -1,6 +1,6 @@
 // Child for tests that drive Engine.run directly (as the dashboard does): loads and scans the staged tasks,
-// prints {"event":"scanned"}, waits for one stdin line {"select": [item ids]} (the test changes files
-// meanwhile), runs the selected items and prints {"event":"done"} with the items and the report.
+// prints {"event":"scanned"}, waits for one stdin line {"select": [item ids]} or {"level", "only": [item ids]}
+// (the item list's Ctrl+A and Ctrl+R; the test changes files meanwhile), runs the selected items and prints {"event":"done"} with the items and the report.
 // argv[2]: {"dryRun": boolean, "origin": Origin}
 
 import {join} from 'node:path';
@@ -16,8 +16,9 @@ const engine = new Engine(() => {}, {dryRun});
 await engine.load();
 await engine.scan();
 await send({event: 'scanned', items: items(engine)});
-const {select} = JSON.parse((await createInterface({input: process.stdin})[Symbol.asyncIterator]().next()).value);
-for (const t of engine.tasks) for (const i of t.items) i.selected = select.includes(i.id);
+const {select, level, only} = JSON.parse((await createInterface({input: process.stdin})[Symbol.asyncIterator]().next()).value);
+if (level) engine.select(level, only && engine.tasks.flatMap(t => t.items).filter(i => only.includes(i.id)));
+else for (const t of engine.tasks) for (const i of t.items) i.selected = select.includes(i.id);
 await engine.run(origin);
 await send({event: 'done', items: items(engine), report: engine.reportFile});
 process.exit(0);

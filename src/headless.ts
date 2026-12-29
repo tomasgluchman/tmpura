@@ -1,7 +1,7 @@
 // Run without UI (cron/launchd): scans and prints progress to stdout; with --run (or --dry-run) it also
 // runs the items of the chosen level.
 
-import {blockLines, Engine, humanKb, refillKb, killScripts, type Level, VERSION} from './engine.ts';
+import {blockLines, Engine, humanKb, refillKb, sumKb, killScripts, type Level, VERSION} from './engine.ts';
 import {cachedUpdate} from './update.ts';
 
 /**
@@ -51,7 +51,7 @@ export async function headless(level: Level, dryRun: boolean, run: boolean) {
 	if (run || dryRun) {
 		engine.select(level);
 		const selected = engine.selected();
-		engine.note(`selected ${selected.length} item(s) (${level}), ~${humanKb(selected.reduce((s, i) => s + (i.kb ?? 0), 0))}${refillKb(selected) ? ` (~${humanKb(refillKb(selected))} of it caches that fill up again with use)` : ''}`);
+		engine.note(`selected ${selected.length} item(s) (${level}), ~${humanKb(sumKb(selected))}${refillKb(selected) ? ` (~${humanKb(refillKb(selected))} of it caches that fill up again with use)` : ''}`);
 		if (selected.length) await engine.run(origin);
 		else engine.reportScan(origin);
 	} else {

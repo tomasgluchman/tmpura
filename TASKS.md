@@ -119,6 +119,11 @@ run_cmd() { if [ "${1:-}" = all ]; then docker image prune -af; else docker imag
 - **skip_item "<reason>"** in `run_cmd` or `run_item` ends the item as skipped instead of failed,
   e.g. when its target changed since the scan.
 
+- **dir_kb "<path>"…** measures a folder for a command item. When part of it cannot be read, the next `item_cmd`,
+  `member_cmd` or `option_cmd` says so and is not recommended, so call it right before that item.
+- **An option that does the task's own command too** (a deeper clean): give its whole size and `yes` as the last
+  argument, `option_cmd all "also …" "$kb" yes`. A total with both selected then counts the shared part once.
+
 ## Test
 
 ```sh

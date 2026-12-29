@@ -23,6 +23,7 @@ npm_dir() {
   if command -v npm >/dev/null; then folder_of "$HOME/.npm" npm config get cache; else printf '%s' "$HOME/.npm"; fi
 }
 bun_dir() { folder_of "${BUN_INSTALL_CACHE_DIR:-${BUN_INSTALL:-$HOME/.bun}/install/cache}" bun pm cache; }
+# Items of their own, not one command: a plan then deletes exactly the ones it names, wherever npm's cache is by then.
 npm_old() { # npm logs and npx packages older than 30 days, NUL-separated
   local dir; dir=$(npm_dir)
   case "$dir" in "$HOME"/?*) ;; *) return 0 ;; esac # safe_rm deletes only in the home folder
@@ -32,25 +33,30 @@ npm_old() { # npm logs and npx packages older than 30 days, NUL-separated
 cargo_busy() { pgrep -x cargo >/dev/null 2>&1 && echo cargo; }
 gradle_busy() { pgrep -f GradleDaemon >/dev/null 2>&1 && echo "Gradle (gradle --stop ends it)"; }
 maven_busy() { pgrep -f org.codehaus.plexus.classworlds.launcher.Launcher >/dev/null 2>&1 && echo Maven; }
-size() { dir_kb "$@"; }
 scan() {
-  if command -v npm >/dev/null; then member_cmd npm "npm (npm cache clean)" "$(size "$(npm_dir)/_cacache")" yes; fi
-  member_cmd npm-old "npm logs and npx packages older than 30 days" "$(npm_old | xargs -0 du -sk 2>/dev/null | awk '{s += $1} END {print s + 0}')" yes
+  local p
+  if command -v npm >/dev/null; then member_cmd npm "npm (npm cache clean)" "$(dir_kb "$(npm_dir)/_cacache")" yes; fi
+  npm_old | while IFS= read -r -d '' p; do
+    case "$p" in
+      */_logs/*) member_path "$p" "npm log ${p##*/}" yes ;;
+      *) member_path "$p" "npx packages ${p##*/}" yes "run with npx, last changed more than 30 days ago" ;;
+    esac
+  done
   if command -v pnpm >/dev/null; then REFILLS=no member_cmd pnpm "pnpm, packages no project uses (pnpm store prune)" - yes; fi
-  member_cmd yarn "Yarn 1" "$(size "$YARN")" yes
-  member_cmd yarn-berry "Yarn 2 and newer" "$(size "$YARN_BERRY")" no "projects with Plug'n'Play run straight from this folder: they fail until you run yarn install in them"
-  if has pip3; then member_cmd pip "pip (pip3 cache purge)" "$(size "$(folder_of "$HOME/Library/Caches/pip" pip3 cache dir)")" yes; fi
-  if command -v uv >/dev/null; then member_cmd uv "uv (uv cache clean)" "$(size "$(folder_of "$HOME/.cache/uv" uv cache dir)")" yes; fi
-  if command -v bun >/dev/null; then member_cmd bun "bun (bun pm cache)" "$(size "$(bun_dir)")" yes; fi
-  member_cmd deno "Deno, downloaded and compiled modules" "$(size "$DENO/npm" "$DENO/remote" "$DENO/gen")" yes "data that apps saved with Deno (localStorage, KV) is kept"
+  member_cmd yarn "Yarn 1" "$(dir_kb "$YARN")" yes
+  member_cmd yarn-berry "Yarn 2 and newer" "$(dir_kb "$YARN_BERRY")" no "projects with Plug'n'Play run straight from this folder: they fail until you run yarn install in them"
+  if has pip3; then member_cmd pip "pip (pip3 cache purge)" "$(dir_kb "$(folder_of "$HOME/Library/Caches/pip" pip3 cache dir)")" yes; fi
+  if command -v uv >/dev/null; then member_cmd uv "uv (uv cache clean)" "$(dir_kb "$(folder_of "$HOME/.cache/uv" uv cache dir)")" yes; fi
+  if command -v bun >/dev/null; then member_cmd bun "bun (bun pm cache)" "$(dir_kb "$(bun_dir)")" yes; fi
+  member_cmd deno "Deno, downloaded and compiled modules" "$(dir_kb "$DENO/npm" "$DENO/remote" "$DENO/gen")" yes "data that apps saved with Deno (localStorage, KV) is kept"
   if command -v go >/dev/null; then
-    member_cmd go "Go build cache (go clean -cache)" "$(size "$(go env GOCACHE)")" yes
-    member_cmd go-modules "Go modules (go clean -modcache)" "$(size "$(go env GOMODCACHE)")" no "every Go project downloads its modules again; private modules need access to their server"
+    member_cmd go "Go build cache (go clean -cache)" "$(dir_kb "$(go env GOCACHE)")" yes
+    member_cmd go-modules "Go modules (go clean -modcache)" "$(dir_kb "$(go env GOMODCACHE)")" no "every Go project downloads its modules again; private modules need access to their server"
   fi
-  member_cmd cargo "Rust crates (Cargo registry and git checkouts)" "$(size "$CARGO/registry/cache" "$CARGO/registry/src" "$CARGO/git/checkouts" "$CARGO/git/db")" yes "" "$(cargo_busy)"
-  member_cmd gradle "Gradle" "$(size "$GRADLE")" yes "" "$(gradle_busy)"
-  member_cmd cocoapods "CocoaPods" "$(size "$PODS")" yes
-  member_cmd maven "Maven (~/.m2/repository)" "$(size "$MAVEN")" no "packages you built yourself (mvn install) are here too and are not downloaded again: build them again" "$(maven_busy)"
+  member_cmd cargo "Rust crates (Cargo registry and git checkouts)" "$(dir_kb "$CARGO/registry/cache" "$CARGO/registry/src" "$CARGO/git/checkouts" "$CARGO/git/db")" yes "" "$(cargo_busy)"
+  member_cmd gradle "Gradle" "$(dir_kb "$GRADLE")" yes "" "$(gradle_busy)"
+  member_cmd cocoapods "CocoaPods" "$(dir_kb "$PODS")" yes
+  member_cmd maven "Maven (~/.m2/repository)" "$(dir_kb "$MAVEN")" no "packages you built yourself (mvn install) are here too and are not downloaded again: build them again" "$(maven_busy)"
 }
 free_of() { [ -z "$1" ] || skip_item "in use by $1"; }
 clean_paths() { # <path>... — the ones that exist
@@ -62,7 +68,6 @@ run_cmd() {
   cd "$HOME" || return 1 # not in a project, whose settings could point elsewhere
   case "${1:-}" in
     npm) npm cache clean --force ;;
-    npm-old) npm_old | { rc=0; while IFS= read -r -d '' p; do safe_rm "$p" || rc=1; done; exit $rc; } ;;
     pnpm) pnpm store prune ;;
     yarn) clean_paths "$YARN" ;;
     yarn-berry) clean_paths "$YARN_BERRY" ;;
@@ -78,5 +83,11 @@ run_cmd() {
     maven) free_of "$(maven_busy)"; clean_paths "$MAVEN" ;;
     *) echo "unknown item: ${1:-}"; return 1 ;;
   esac
+}
+# A path is an npm log or npx package: only while it is still old, npx may have used it since the scan.
+run_item() {
+  case "$1" in @*) set -- "${1#@}"; run_cmd "${1#@}"; return ;; esac
+  [ ! -e "$1" ] || [ -n "$(find "$1" -maxdepth 0 -mtime +30 2>/dev/null)" ] || skip_item "used since the scan"
+  safe_rm "$1"
 }
 . "${TMPURA_LIB:-${0%/*}/../lib}/task.sh"

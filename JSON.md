@@ -44,6 +44,8 @@ Scans every task; deletes nothing.
       "manual": false,                  // gone for good or slow to get back: no level selects it, only
                                         // the user, by name
       "refills": false,                 // a cache that fills up again with use: free only for a while
+      "includes": null,                 // "@": the size of this option contains that of item "@"; when both
+                                        // are selected, count "@" once (estimate and reports do)
       "detail": "",                     // why it may be safe to clean and what is lost, if the task says
       "inUse": null,                    // name of the app that has it open: it will not be cleaned
       "option": false                   // an optional extra command, never selected with its task
@@ -73,7 +75,8 @@ tasks whose scan did not fail; `all` takes every item that is not in use and not
 ## `tmpura analyze --json`
 
 Findings tmpura does not act on: disk, memory, processes, large folders, VMs. Read-only. The restart
-advice needs a scan: it is in `scan --json`, and the first finding of a scan-only report.
+advice needs a scan: it is in `scan --json`, and among the findings of a scan-only report,
+after "No access to …" and "The analysis is incomplete" when there are any.
 
 ```jsonc
 {
@@ -184,7 +187,7 @@ no plan and no log.
     "expectedKb": 1048576,              // size from the scan
     "freedKb": 1040000,                 // change of free space while it ran; null if it did not run.
                                         // Noisy (other writes, snapshots): not what the item freed
-    "recommended": true, "manual": false, "refills": false, "detail": "", "riskNote": "…"   // as in scan
+    "recommended": true, "manual": false, "refills": false, "includes": null, "detail": "", "riskNote": "…"   // as in scan
   }],
   "log": ["== cleanup ==", "…"]
 }
@@ -249,7 +252,7 @@ code `0` when `ok`, `1` when there are problems.
                                         // null when the syntax check failed
   "scan": {                             // null when meta failed or the task is for another OS
     "ok": false, "error": null,         // error: the scan's exit code or error output
-    "items": [{"id": "@", "label": "", "kb": 1024, "recommended": true, "manual": false, "refills": true, "detail": "", "inUse": null, "option": false}],
+    "items": [{"id": "@", "label": "", "kb": 1024, "recommended": true, "manual": false, "refills": true, "includes": null, "detail": "", "inUse": null, "option": false}],
     "notes": [],
     "denied": [],                       // folders it may not read
     "restart": [],                      // on_restart lines: {"kb", "exact", "text"}

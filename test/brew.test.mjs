@@ -112,12 +112,21 @@ test('a plan from 0.4 with the old @autoremove option runs nothing', async t => 
 	assert.deepEqual(calls(), []);
 });
 
-test('brew_cleanup shows what brew says it would free; the option only what it frees on top', async t => {
+test('brew_cleanup shows what brew says it would free; the option all of what it frees, counted once', async t => {
 	const {c, set, free, wouldFree} = brewCase(t);
 	set([]);
 	const sizes = async () => (await c.bash('brew_cleanup', 'scan')).lines.map(([, kb, , id]) => [id, kb]);
 	free(wouldFree('1.5GB'), wouldFree('2.5GB'));
-	assert.deepEqual(await sizes(), [['@', '1464843'], ['@all', '976563']]);
+	assert.deepEqual(await sizes(), [['@', '1464843'], ['@all', '2441406']]);
+	const total = async ids => {
+		const r = await c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify(ids.map(id => ({task: 'brew_cleanup', id})))});
+		return JSON.parse(r.stdout).summary.cleaned.expectedKb;
+	};
+	assert.deepEqual([await total(['@']), await total(['@all']), await total(['@', '@all'])], [1464843, 2441406, 2441406]);
+	const doc = JSON.parse((await c.tmpura(['scan', '--json'])).stdout);
+	assert.deepEqual(doc.tasks[0].items.map(i => [i.id, i.includes]).sort(), [['@', null], ['@all', '@']]);
+	free(wouldFree('1GB'), wouldFree('1GB')); // the deep cleanup finds nothing more
+	assert.deepEqual(await sizes(), [['@', '976562']]);
 	free('', wouldFree('512.4MB')); // nothing old, only downloads
 	assert.deepEqual(await sizes(), [['@all', '500390']]);
 	free('', '');
