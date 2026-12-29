@@ -87,6 +87,19 @@ block info "Top processes by memory"
 ps -Aceo rss=,pid=,comm= 2>/dev/null | sort -rn | head -5 |
   while read -r rss pid name; do printf 'row\t%8s  %s (pid %s)\tkill %s\n' "$(gb "$rss")" "$name" "$pid" "$pid"; done
 
+# Restarting these needs root, and tmpura never runs sudo for them: the user copies the command. Only while the
+# service uses a lot of CPU (over 80 %), as for the services tmpura restarts itself (hot in lib/task.sh).
+stuck() { # <process> <title> <what happens> <command>
+  LC_ALL=C ps -Aceo pcpu=,comm= 2>/dev/null | awk -v name="$1" '{cpu = $1; sub(/^ *[0-9.]+ +/, "")} $0 == name && cpu > 80 {found = 1} END {exit !found}' || return 0
+  block warn "$2"
+  text "$3 It needs an administrator password, so run the command yourself in a terminal."
+  cmd "$4"
+}
+stuck coreaudiod "Audio service is using a lot of CPU" \
+  "Restarting it often helps. All sound, calls included, cuts out for a few seconds." "sudo killall coreaudiod"
+stuck bluetoothd "Bluetooth service is using a lot of CPU" \
+  "Restarting it often helps. Bluetooth mouse, keyboard and headphones disconnect for a few seconds: have a wired keyboard or trackpad at hand." "sudo pkill bluetoothd"
+
 # ---------- updates ----------
 n=$(tmutil listlocalsnapshots / 2>/dev/null | grep -c 'os\.update')
 if [ "$n" -gt 0 ]; then

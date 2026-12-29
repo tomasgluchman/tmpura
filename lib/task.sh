@@ -265,9 +265,10 @@ to_trash() {
     -e 'end run' "$1" >/dev/null
 }
 
-# True if one of the processes uses over 80 % CPU (ps reports a moving average).
+# True if one of the processes uses over 80 % CPU (ps reports a moving average). LC_ALL=C: some languages write
+# 9,5, which awk would compare as text and find larger than 80.
 hot() { # <process>...
-  local p list; list=$(ps -Aceo pcpu=,comm= 2>/dev/null | awk '$1 > 80 {sub(/^ *[0-9.]+ +/, ""); print}')
+  local p list; list=$(LC_ALL=C ps -Aceo pcpu=,comm= 2>/dev/null | awk '$1 > 80 {sub(/^ *[0-9.]+ +/, ""); print}')
   for p in "$@"; do printf '%s\n' "$list" | grep -qx "$p" && return 0; done
   return 1
 }

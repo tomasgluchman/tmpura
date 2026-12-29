@@ -133,17 +133,18 @@ AGENT_GUIDE.md.
 - **Installations to pick by hand:** old Docker images and stopped containers, old Node, Python and Rust
   versions, AI models (Ollama, Hugging Face, LM Studio). See [Levels and options](#levels-and-options).
 - **Files:** the Trash, Downloads (installers after 7 days, other items after 90 days, moved to the Trash), Time Machine local snapshots.
-- **System services:** restarting the Dock, Finder, menu bar, audio, Bluetooth and others, for when
-  they misbehave.
+- **System services:** restarting the Dock, Finder, menu bar and others, for when they misbehave. Audio
+  and Bluetooth need `sudo`: when one is stuck, the Analysis gives you the command to run.
 
 Each task lists its items with size and risk. Deleting is limited to your home folder, never follows
 symlinks, and skips files that an app named by the task has open (*in use*). Right before a path is
 cleaned, tmpura checks that it is still the one the scan found: a path that is gone or was replaced
 in between is skipped. tmpura never asks for a
-password: a command that needs root runs only if `sudo` works without one, otherwise the report lists
-it, with a warning, for you to run.
+password, and no built-in task uses `sudo`. A command of your own task that needs root runs only if `sudo`
+works without a password, otherwise the report lists it, with a warning, for you to run.
 
 **Analysis** only shows findings and never changes anything: apps to quit or restart to free space, disk and memory use, heavy processes,
+stuck audio or Bluetooth,
 pending updates (macOS, Homebrew), third-party background items, developer leftovers (iOS
 simulators, Docker images in use and volumes), virtual machines with their size and last use (UTM, Parallels, VMware Fusion, Docker
 Desktop, Lima and Colima, Tart, Android emulators, Vagrant boxes, the Claude Cowork VM) and the largest
@@ -331,8 +332,7 @@ means that tmpura can clean its files once it is closed, *restart it* that the s
 tmpura never quits an app.
 
 **An item failed with "needs sudo". What now?**
-The report lists the command and its warning (for example, Bluetooth devices disconnect for a few
-seconds). Run it yourself in a terminal if you want it.
+It comes from a task of your own (`needs_sudo`): the report lists the command and its warning. Run it yourself in a terminal if you want it.
 
 **Does it work on Linux or Windows?**
 Not yet: it is built and tested on macOS, and npm installs it only there. Tasks declare their

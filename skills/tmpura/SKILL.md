@@ -114,9 +114,10 @@ the JSON on stdout.
   `command`, `blockedBy`, `error`, `notes` and `items`. `section` groups them: `caches`, `installs`
   (old versions, stale `node_modules`), `files` (Trash, old Downloads, Time
   Machine local snapshots) and `services`.
-- `services` tasks restart a system service (Dock, Finder, menu bar, audio, …). They offer an item
+- `services` tasks restart a system service (Dock, Finder, menu bar, …). They offer an item
   only when tmpura sees the service misbehave (e.g. the Dock using a lot of CPU); it may be
-  recommended then. It fixes a stuck service and frees no space.
+  recommended then. It fixes a stuck service and frees no space. Audio and Bluetooth need `sudo`: when one is
+  stuck, `tmpura analyze` has a finding with the command for the user.
 - `recommended` (task and item): harmless to delete, recreated when needed (caches, temp files, old
   versions). `false` means the user decides: documents, downloads, snapshots.
 - `riskNote`: what the user loses or notices, for the whole task (it may also describe the task's
