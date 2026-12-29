@@ -3,6 +3,9 @@
 A cleanup and maintenance for macOS. A TUI for humans, CLI for agents, headless mode for cron job.
 Easy to add custom tasks or scan the system with your favourite fellow AI agent.
 
+<!-- Placeholder: replace docs/screenshot.png with a real screenshot of the dashboard, same file name. -->
+![The tmpura dashboard: cleanup tasks with their sizes](docs/screenshot.png)
+
 ## Install
 
 Requires Node.js 22+ and macOS (Linux and Windows will follow: see the [FAQ](#faq)).
@@ -122,14 +125,14 @@ AGENT_GUIDE.md.
 **Cleanup** runs tasks, grouped into four sections:
 
 - **Caches & logs:** package managers in one task (npm, npx, pnpm, Yarn, pip, uv, bun, Deno, Go, Cargo,
-  Gradle, CocoaPods; Maven, Go modules and Yarn 2+ to review), VS Code, Claude, Google and Adobe caches,
+  Gradle, CocoaPods; Maven, Go modules and Yarn 2+ to review), VS Code, Claude, Chrome and Adobe caches,
   old logs.
 - **Installations:** old Homebrew versions and downloads, old CLI versions, leftover Chrome copies,
   `node_modules` in projects untouched for 90+ days, Docker (leftover images, build cache), Xcode (build data,
   old device support, unavailable simulators), old test browsers (Playwright, Puppeteer, Cypress).
 - **Installations to pick by hand:** old Docker images and stopped containers, old Node, Python and Rust
   versions, AI models (Ollama, Hugging Face, LM Studio). See [Levels and options](#levels-and-options).
-- **Files:** the Trash, old items in Downloads (moved to the Trash), Time Machine local snapshots.
+- **Files:** the Trash, Downloads (installers after 7 days, other items after 90 days, moved to the Trash), Time Machine local snapshots.
 - **System services:** restarting the Dock, Finder, menu bar, audio, Bluetooth and others, for when
   they misbehave.
 
@@ -144,7 +147,16 @@ it, with a warning, for you to run.
 pending updates (macOS, Homebrew), third-party background items, developer leftovers (iOS
 simulators, Docker images in use and volumes), virtual machines with their size and last use (UTM, Parallels, VMware Fusion, Docker
 Desktop, Lima and Colima, Tart, Android emulators, Vagrant boxes, the Claude Cowork VM) and the largest
-folders and files. Each finding says how to reclaim the space, and `Enter` copies its command or path.
+folders and files, hidden ones such as `~/.ollama` included. Each finding says how to reclaim the space, and `Enter` copies its command or path.
+
+**No access.** macOS keeps apps out of folders such as Downloads, Desktop and the Trash until you allow it. tmpura
+then shows *no access* instead of "nothing", and the first finding of the Analysis lists the folders. To allow
+it, turn on your terminal in System Settings → Privacy & Security → Full Disk Access, then quit and reopen it.
+An item tmpura can read only in part is never recommended. A scan that takes too long shows *timed out*: what it
+found until then is listed, but no level selects it.
+
+**Space that stays free, and space that does not.** `↻` marks caches that fill up again as you use the app or tool.
+Everything else (old versions, leftovers) stays free. The confirmation before a run shows both amounts.
 
 ## Levels and options
 
@@ -203,6 +215,8 @@ WezTerm, iTerm2 with the setting on).
   sudo, every item with its size, status and risk, and the full log. The dashboard offers to open it
   when the run ends. A dry run also writes its plan there. `tmpura reports` lists them.
 - **Daily log:** real runs append to `~/Library/Logs/tmpura/YYYY-MM-DD.log`.
+- **How long they are kept:** the task "Logs older than 30 days" cleans tmpura's own logs and reports too. It is
+  recommended, so copy a report you want to keep.
 
 The report gives two numbers: what was cleaned (the sizes from the scan) and how free space changed.
 When clearly less space came free than was cleaned, the log and the report say why (see the
