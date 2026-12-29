@@ -128,7 +128,7 @@ with the same id. It holds the items the dry run would clean.
                                         // the code of each task in the plan (since 0.5.0)
   "items": [{
     "task": "downloads_old", "id": "/Users/me/Downloads/old.dmg", "name": "/Users/me/Downloads/old.dmg",
-    "expectedKb": 812000, "recommended": false, "riskNote": "…",
+    "expectedKb": 812000, "includes": null, "recommended": false, "riskNote": "…",
     "inode": "16777231:4211802",        // device:inode of a path when planned; null for commands
     "mtime": "2026-10-01T08:00:00.000Z" // recorded only, not compared
   }]

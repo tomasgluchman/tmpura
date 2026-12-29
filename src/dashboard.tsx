@@ -134,7 +134,6 @@ export function Dashboard({engine}: {engine: Engine}) {
 	const [flash, setFlash] = useState('');
 	const [logScroll, setLogScroll] = useState(0); // lines scrolled up from the end of the run log, 0 = follow
 	const [button, setButton] = useState<'ok' | 'report'>('ok'); // focused button when the run finished
-	const touched = useRef(false); // the user changed the selection; keep it after the scan
 	const runItems = useRef<Item[]>([]);
 	const tick = useRef(0);
 	const [showEmpty, setShowEmpty] = useState(false);
@@ -155,7 +154,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		setPhase('scan');
 		await Promise.all([
 			engine.scan().then(() => {
-				if (!touched.current) engine.select('recommended');
+				engine.select('recommended');
 				keepCursor(false);
 				setPhase('idle');
 				return engine.adviseRestart();
@@ -224,12 +223,17 @@ export function Dashboard({engine}: {engine: Engine}) {
 	}
 
 	// ---------- input ----------
+	/** No selection before the scan is done: a task whose scan then fails would keep it. True when it is too early. */
+	const tooEarly = () => {
+		if (phase === 'scan') say('Wait until the scan finishes');
+		return phase === 'scan';
+	};
 	const toggle = (items: Item[]) => {
+		if (tooEarly()) return;
 		const own = items.filter(engine.selectable);
 		if (!own.length) return;
 		const on = own.some(i => !i.selected);
 		for (const i of own) i.selected = on;
-		touched.current = true;
 	};
 	const say = (text: string) => {
 		setFlash(text.length > 70 ? `${text.slice(0, 69)}…` : text);
@@ -247,7 +251,6 @@ export function Dashboard({engine}: {engine: Engine}) {
 	};
 	const refresh = () => {
 		if (phase !== 'idle' || engine.analyzing) return say('Wait until the scan and analysis finish');
-		touched.current = false;
 		runItems.current = [];
 		setDetail(false);
 		keepCursor(true);
@@ -256,7 +259,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 	};
 	/** Ctrl+A / Ctrl+R / Ctrl+N: all, recommended or no items (only the shown ones in the item list). */
 	const selectLevel = (level: Level) => {
-		touched.current = true;
+		if (tooEarly()) return;
 		engine.select(level, detail ? visible : undefined);
 	};
 	const levelKey = (input: string): Level | undefined => ({a: 'all', r: 'recommended', n: 'none'} as Record<string, Level>)[input];

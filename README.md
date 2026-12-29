@@ -190,7 +190,7 @@ recommended level never selects them; `All` does. Check the selection before you
 | | `h` | show or hide tasks with nothing to clean |
 | | `space`, `x` | select the task or option |
 | | `Enter`, `→` | open the task's items |
-| | `Ctrl+A` / `Ctrl+R` / `Ctrl+N` | select all / recommended / none |
+| | `Ctrl+A` / `Ctrl+R` / `Ctrl+N` | select all / recommended / none (once the scan is done, as every selection) |
 | | `Ctrl+E` | run (after a confirmation: `Enter` run, `Esc` cancel, `T` thin Time Machine snapshots too) |
 | | `↓` past the last task, `Enter` | the same through the **Run** button |
 | item list | `space`, `x` | select the item |

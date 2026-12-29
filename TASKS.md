@@ -116,6 +116,8 @@ run_cmd() { if [ "${1:-}" = all ]; then docker image prune -af; else docker imag
   approves whatever it cleans then. A plan checks an item's id (and a path's inode), so when the scan
   finds separate targets (packages, versions), offer one item or option per target and have `run_cmd`
   act on that target only; `tasks/brew_cleanup.sh` does it for unneeded dependencies.
+- **$RUN_STATE** is a file in which `run_item` can keep something for the next items of the same run; its variables
+  are lost after each item. Example: `tasks/stale_node_modules.sh`.
 - **skip_item "<reason>"** in `run_cmd` or `run_item` ends the item as skipped instead of failed,
   e.g. when its target changed since the scan.
 

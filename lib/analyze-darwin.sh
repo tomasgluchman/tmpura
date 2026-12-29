@@ -98,7 +98,7 @@ stuck() { # <process> <title> <what happens> <command>
 stuck coreaudiod "Audio service is using a lot of CPU" \
   "Restarting it often helps. All sound, calls included, cuts out for a few seconds." "sudo killall coreaudiod"
 stuck bluetoothd "Bluetooth service is using a lot of CPU" \
-  "Restarting it often helps. Bluetooth mouse, keyboard and headphones disconnect for a few seconds: have a wired keyboard or trackpad at hand." "sudo pkill bluetoothd"
+  "Restarting it often helps. Bluetooth mouse, keyboard and headphones disconnect for a few seconds: have a wired keyboard or trackpad at hand." "sudo pkill -x bluetoothd"
 
 # ---------- updates ----------
 n=$(tmutil listlocalsnapshots / 2>/dev/null | grep -c 'os\.update')

@@ -466,19 +466,24 @@ export class Engine {
 		this.onChange();
 		const seen = new Set<string>();
 		const invalid: string[] = [];
+		const including: Item[] = []; // options whose size contains the task's own item
 		let n = 0;
 		const result = await runScript(t.file, ['scan'], SCAN_TIMEOUT, f => {
 			const line = scanLine(f, seen);
 			n++;
 			if (line.kind === 'item') {
 				const {kind, includesMain, ...item} = line;
-				const main = includesMain && t.items.find(i => i.id === '@');
-				t.items.push({refills: t.refills === 'yes', ...item, ...(main ? {includes: main} : {}), ...pathInfo(item.id), selected: false, status: 'pending'});
+				const added: Item = {refills: t.refills === 'yes', ...item, ...pathInfo(item.id), selected: false, status: 'pending'};
+				t.items.push(added);
+				if (includesMain) including.push(added);
 			} else if (line.kind === 'note') t.notes.push(line.text);
 			else if (line.kind === 'denied') t.denied.push(line.path);
 			else if (line.kind === 'restart') t.restarts.push(line);
 			else if (line.kind === 'invalid') invalid.push(lineError(n, f, line.problem));
 		});
+		// Linked now: the task may print the option before its own item.
+		const main = t.items.find(i => i.id === '@');
+		if (main) for (const i of including) i.includes = main;
 		t.items.sort((a, b) => (b.kb ?? 0) - (a.kb ?? 0));
 		// A scan that failed or broke the protocol may have hidden items: never selected by a level.
 		const error = scriptError(result, 'scan', SCAN_TIMEOUT) ?? (invalid.length ? invalid.join('; ') : null);
@@ -545,8 +550,9 @@ export class Engine {
 	select(level: Level, only?: Item[]) {
 		const shown = only && new Set(only);
 		for (const t of this.tasks)
-			// Items of a failed scan can still be selected by hand, never by a level.
-			for (const i of t.items) if (!shown || shown.has(i)) i.selected = this.selectable(i) && t.state !== 'error' && !i.manual && (level === 'all' || (level === 'recommended' && i.recommended));
+			// Items of a failed or unfinished scan can still be selected by hand, never by a level. The error stays
+			// when a run of such an item changes the state.
+			for (const i of t.items) if (!shown || shown.has(i)) i.selected = this.selectable(i) && !t.error && t.state !== 'waiting' && t.state !== 'scanning' && !i.manual && (level === 'all' || (level === 'recommended' && i.recommended));
 		this.onChange();
 	}
 
@@ -875,7 +881,7 @@ export class Engine {
 			const expires = new Date(finished.getTime() + PLAN_HOURS * 3600 * 1000);
 			const planItems = items.filter(i => i.status === 'ok').map(i => {
 				const t = taskOf(i);
-				return {task: t.id, id: i.id, name: itemName(t, i), expectedKb: i.kb, recommended: i.recommended, manual: i.manual, detail: i.detail, riskNote: t.riskNote, inode: i.inode, mtime: i.mtime === null ? null : new Date(i.mtime).toISOString()};
+				return {task: t.id, id: i.id, name: itemName(t, i), expectedKb: i.kb, includes: i.includes?.id ?? null, recommended: i.recommended, manual: i.manual, detail: i.detail, riskNote: t.riskNote, inode: i.inode, mtime: i.mtime === null ? null : new Date(i.mtime).toISOString()};
 			});
 			// The code that will run the items: clean --plan refuses the plan when it changed.
 			const tasks = Object.fromEntries([...new Set(planItems.map(i => i.task))].map(id => {

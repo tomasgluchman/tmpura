@@ -10,6 +10,7 @@ export interface Wanted {
 	id: string;
 	inode?: string | null; // from a plan: the path's identity when the plan was made
 	expectedKb?: number | null;
+	includes?: string | null; // the item of the same task whose size this one's contains
 	name?: string;
 }
 
@@ -108,6 +109,11 @@ export function select(engine: Engine, wanted: Wanted[], fromPlan: boolean): Ite
 		}
 		if (reason) skipped.push(Object.assign(item, {status: 'skipped', error: reason} as const));
 		else item.selected = true;
+	}
+	// An item that is gone lost its link to the one its size contains: without it the report would add up both.
+	for (const w of wanted) {
+		const own = items.get(tasks.get(w.task)!)!;
+		if (w.includes) own.get(w.id)!.includes ??= own.get(w.includes);
 	}
 	return skipped;
 }
