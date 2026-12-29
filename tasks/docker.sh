@@ -40,7 +40,7 @@ scan() {
     member_cmd dangling "Untagged leftovers of builds and pulls (docker image prune)" "$kb" yes
   fi
   kb=$(printf '%s\n' "$usage" | awk '$1 == "cache" && $3 == "falsefalse" {print $2, $4}' | to_kb | sum_kb)
-  member_cmd build-cache "Build cache (docker builder prune)" "$kb" yes "the next build of each image runs all its steps again"
+  REFILLS=yes member_cmd build-cache "Build cache (docker builder prune)" "$kb" yes "the next build of each image runs all its steps again"
   [ -z "$images" ] || printf '%s\n' "$images" | while read -r id kb; do
     printf '%s\n' "$dangling" | grep -qxF "$id" && continue
     day=$(image_date "$id"); is_old "$day" || continue

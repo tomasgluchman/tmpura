@@ -142,11 +142,14 @@ the JSON on stdout.
   `items[].inUse` names that app when it has the item open now: it will not be cleaned, and the user
   can quit the app and scan again. `inUse: null` means the app does not have that item open (the
   app may still run); tmpura checks again right before cleaning each item.
-- `error` on a task: its scan failed and its items may be incomplete. Mention it; do not select from
+- `error` on a task: its scan failed or took too long, and its items may be incomplete. Mention it; do not select from
   it.
-- `notes`: remarks of the scan worth passing on, e.g. "cannot read the Trash (the terminal lacks
-  Full Disk Access)": tell the user that granting Full Disk Access to the terminal app (System
-  Settings → Privacy & Security) lets tmpura see it.
+- `denied`: folders macOS does not let tmpura read, so what they hold is missing. Never report such a task as
+  "nothing to clean": say which folders are missing, and that turning on Full Disk Access for the terminal app
+  (System Settings → Privacy & Security), then reopening it, lets tmpura see them.
+- `notes`: remarks of the scan worth passing on.
+- `refills` (on an item): `true` for a cache that fills up again with use. When you give a total, say how much
+  of it stays free and how much is free only for a while (`estimate.*.refillsKb`).
 - `estimate.recommended` and `estimate.all`: items and kB at each level; `unknownSize` counts the
   items of unknown size. `recommended` takes the recommended items that are not in use and not
   options, from tasks whose scan did not fail (services included, when they offer an item); `all`
@@ -163,9 +166,11 @@ the JSON on stdout.
 - `command`: a command the user may run; `rows[]`: `label` (what to show), `value` (a path or a
   command), `kind` (`path` or `command`) and `pid` for a process.
 - `bars[]`: how the disk or memory is divided (`segments` with `label`, `kb`, `color`).
+- "No access to …" and "The analysis is incomplete" come first when something is missing (exit code `1` when
+  the analysis broke off): say so before you draw conclusions.
 - They cover disk and memory, heavy processes, pending updates, developer leftovers, virtual
   machines and the largest folders: where space goes beyond the tasks. tmpura never acts on them,
-  and some commands are destructive (`rm -rf …`, `sudo shutdown -r now`, `kill`): show them with what
+  and some commands are destructive (`rm -rf …`, a restart, `kill`): show them with what
   they do, never run them.
 - The text was written for the dashboard: ignore remarks about keys ("Enter copies …").
 

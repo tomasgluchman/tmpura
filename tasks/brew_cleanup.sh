@@ -5,12 +5,30 @@ COMMAND="brew cleanup --prune=30"
 RISK_NOTE="old versions are gone for good; options, when offered: all downloads (reinstalls download again), an unneeded dependency (gone also if you use it directly)"
 # Formulae installed only as a dependency that nothing needs now.
 unneeded() { brew autoremove --dry-run 2>/dev/null | grep -v "^==>" | grep .; }
+# What brew says a cleanup would free, in kB: 0 when there is nothing to clean, "-" when it does not say.
+would_free() { # <brew cleanup options>...
+  local out
+  out=$(brew cleanup --dry-run "$@" 2>/dev/null) || { echo -; return; }
+  printf '%s\n' "$out" | awk '
+    /would free approximately/ {
+      for (i = 1; i <= NF; i++) if ($i ~ /^[0-9.]+[KMGT]?B$/) {
+        n = $i + 0; u = $i; gsub(/[0-9.]/, "", u)
+        kb = n * (u == "TB" ? 1e12 : u == "GB" ? 1e9 : u == "MB" ? 1e6 : u == "KB" ? 1e3 : 1) / 1024
+      }
+    }
+    /[^ ]/ {any = 1}
+    END {if (kb > 0) printf "%d\n", (kb < 1 ? 1 : kb); else print any ? "-" : 0}'
+}
 # One option per unneeded formula: a plan then names exactly the formulae the user approved.
 scan() {
   command -v brew >/dev/null || return 0
-  item_cmd
-  option_cmd all "also all downloads and every old version (brew cleanup --prune=all -s)"
-  local cellar name
+  local cellar name kb all
+  kb=$(would_free --prune=30)
+  all=$(would_free --prune=all -s)
+  item_cmd "$kb"
+  # The option's size is what it frees on top of the item above.
+  case "$kb$all" in *-*) ;; *) all=$((all > kb ? all - kb : 0)) ;; esac
+  option_cmd all "also all downloads and every old version (brew cleanup --prune=all -s)" "$all"
   cellar=$(brew --cellar)
   unneeded | while IFS= read -r name; do
     option_cmd "uninstall:$name" "also uninstall $name, a dependency nothing needs now (brew uninstall)" "$(dir_kb "$cellar/$name")"

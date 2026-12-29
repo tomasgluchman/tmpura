@@ -22,7 +22,9 @@ case "$1" in
     exit 0 ;;
   uses) cat "$S/uses-$3" 2>/dev/null; exit 0 ;;
   uninstall) echo "$*" >>"$S/calls" ;;
-  cleanup) echo "$*" >>"$S/calls" ;;
+  cleanup)
+    case " $* " in *" --dry-run "*) case "$*" in *--prune=all*) cat "$S/free-all" ;; *) cat "$S/free" ;; esac 2>/dev/null; exit 0 ;; esac
+    echo "$*" >>"$S/calls" ;;
   *) echo "fake brew: unexpected $*" >&2; exit 1 ;;
 esac`);
 	const set = (unneeded, uses = {}) => {
@@ -33,6 +35,12 @@ esac`);
 		}
 		for (const [n, users] of Object.entries(uses)) writeFileSync(join(s, `uses-${n}`), users.map(u => `${u}\n`).join(''));
 	};
+	const free = (basic, all) => {
+		writeFileSync(join(s, 'free'), basic);
+		writeFileSync(join(s, 'free-all'), all);
+	};
+	const wouldFree = size => `Would remove: /opt/x (${size})\n==> This operation would free approximately ${size} of disk space.\n`;
+	free(wouldFree('1GB'), wouldFree('3GB'));
 	const calls = () => (existsSync(join(s, 'calls')) ? readFileSync(join(s, 'calls'), 'utf8').split('\n').filter(Boolean) : []);
 	const plan = async ids => {
 		const dry = await c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify(ids.map(id => ({task: 'brew_cleanup', id})))});
@@ -43,7 +51,7 @@ esac`);
 		const r = await c.tmpura(['clean', '--plan', id, '--json']);
 		return {code: r.code, items: outcomes(JSON.parse(r.stdout).items)};
 	};
-	return {c, set, calls, plan, run};
+	return {c, set, free, wouldFree, calls, plan, run};
 }
 
 test('brew_cleanup offers one option per unneeded formula, and none when there is none', async t => {
@@ -51,12 +59,12 @@ test('brew_cleanup offers one option per unneeded formula, and none when there i
 	const ids = async () => {
 		const r = await c.tmpura(['scan', '--json']);
 		assert.equal(r.code, 0, r.stderr);
-		return JSON.parse(r.stdout).tasks.find(x => x.id === 'brew_cleanup').items.map(i => i.id);
+		return JSON.parse(r.stdout).tasks.find(x => x.id === 'brew_cleanup').items.map(i => i.id).sort();
 	};
 	set([]);
 	assert.deepEqual(await ids(), ['@', '@all']);
 	set(['libfoo', 'libbar']);
-	assert.deepEqual((await ids()).sort(), ['@', '@all', '@uninstall:libbar', '@uninstall:libfoo']);
+	assert.deepEqual(await ids(), ['@', '@all', '@uninstall:libbar', '@uninstall:libfoo']);
 });
 
 test('a plan uninstalls only the formulae it names, even when brew now lists others', async t => {
@@ -102,4 +110,18 @@ test('a plan from 0.4 with the old @autoremove option runs nothing', async t => 
 	const r = await run(id);
 	assert.deepEqual(r.items, {'@autoremove': ['skipped', 'changed since plan: no longer found by the scan']});
 	assert.deepEqual(calls(), []);
+});
+
+test('brew_cleanup shows what brew says it would free; the option only what it frees on top', async t => {
+	const {c, set, free, wouldFree} = brewCase(t);
+	set([]);
+	const sizes = async () => (await c.bash('brew_cleanup', 'scan')).lines.map(([, kb, , id]) => [id, kb]);
+	free(wouldFree('1.5GB'), wouldFree('2.5GB'));
+	assert.deepEqual(await sizes(), [['@', '1464843'], ['@all', '976563']]);
+	free('', wouldFree('512.4MB')); // nothing old, only downloads
+	assert.deepEqual(await sizes(), [['@all', '500390']]);
+	free('', '');
+	assert.deepEqual(await sizes(), []);
+	free('Would remove: /opt/x\n', wouldFree('2GB')); // no size given: unknown, not 0
+	assert.deepEqual(await sizes(), [['@', '-'], ['@all', '1953125']]);
 });

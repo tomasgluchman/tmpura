@@ -28,6 +28,7 @@ export interface Item {
 	kb: number | null; // null = unknown size
 	recommended: boolean;
 	manual: boolean; // gone for good or slow to get back: no level selects it, only the user, one by one
+	refills: boolean; // cleaning it frees space only for a while: it fills up again with use (a cache)
 	detail: string; // why it may be safe to clean and what is lost, '' = see the task's risk note
 	inUse: string; // name of the app that has it open, '' = free
 	created: number | null; // ms, for paths only
@@ -47,15 +48,18 @@ export interface Task {
 	riskNote: string;
 	command: string;
 	recommended: boolean;
+	refills: 'yes' | 'no'; // REFILLS, the default for its items
 	blockedBy: string; // BLOCKED_BY
 	blockedName: string; // BLOCKED_NAME
 	source: 'built-in' | 'user';
 	timeout: number;
 	state: 'waiting' | 'scanning' | 'ready' | 'empty' | 'error' | 'running' | 'done';
 	notes: string[];
+	denied: string[]; // folders the scan may not read (macOS privacy protection): what they hold is missing
 	restarts: {kb: number; exact: boolean; text: string}[]; // what the app removes itself when it restarts
 	items: Item[];
 	error?: string;
+	timedOut?: boolean; // the error is a scan that took too long
 	metaError?: string; // meta failed or is not valid: the task is shown with this error and never scanned
 }
 
@@ -91,6 +95,7 @@ export const VERSION: string = JSON.parse(readFileSync(join(ROOT, 'package.json'
 const LIB = join(ROOT, 'lib');
 export const SCAN_TIMEOUT = 120;
 const SCAN_CONCURRENCY = 4;
+const ANALYSIS_TIMEOUT = 300;
 export const LOG_DIR = process.platform === 'darwin' ? join(homedir(), 'Library/Logs/tmpura') : join(CONFIG, 'logs');
 export const REPORT_DIR = join(LOG_DIR, 'reports');
 export const taskHash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -132,6 +137,12 @@ export const findingsJson = (blocks: Block[]) => blocks.map(b => ({
 	}),
 }));
 
+export const ACCESS_HELP = 'macOS does not let tmpura read there, so what these folders hold is missing from the results. To allow it: System Settings → Privacy & Security → Full Disk Access, turn on your terminal app, then quit the terminal and open it again.';
+const ACCESS_COMMAND = 'open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"';
+
+/** kB of the items that fill up again with use. */
+export const refillKb = (items: Item[]) => items.reduce((s, i) => s + (i.refills ? i.kb ?? 0 : 0), 0);
+
 export const humanKb = (kb: number | null) => {
 	if (kb === null) return '?';
 	if (kb >= 1048576) return `${(kb / 1048576).toFixed(1)} GB`;
@@ -141,7 +152,7 @@ export const humanKb = (kb: number | null) => {
 
 // Task variables (lib/task.sh) must come from the task file only: an exported RECOMMENDED=yes would mark
 // any task recommended, and Windows sets OS for every process.
-const TASK_VARS = ['TITLE', 'SECTION', 'RECOMMENDED', 'RISK_NOTE', 'COMMAND', 'OS', 'BLOCKED_BY', 'BLOCKED_NAME', 'TIMEOUT'];
+const TASK_VARS = ['TITLE', 'SECTION', 'RECOMMENDED', 'RISK_NOTE', 'COMMAND', 'REFILLS', 'OS', 'BLOCKED_BY', 'BLOCKED_NAME', 'BLOCKED_ALL', 'TIMEOUT'];
 const scriptEnv = Object.fromEntries(Object.entries({...process.env, TMPURA_LIB: LIB}).filter(([k]) => !TASK_VARS.includes(k)));
 const KILL_GRACE_MS = 5000;
 const live = new Set<number>(); // process groups of running scripts
@@ -204,11 +215,12 @@ export function runScript(
 // ---------- task protocol (lib/task.sh): one reading of meta and scan output, for tmpura and `task test` ----------
 
 export const META_TIMEOUT = 10;
-const META_KEYS = ['title', 'section', 'recommended', 'riskNote', 'command', 'os', 'blockedBy', 'blockedName', 'timeout'];
+const META_KEYS = ['title', 'section', 'recommended', 'riskNote', 'command', 'os', 'blockedBy', 'blockedName', 'refills', 'timeout'];
+const TIMEOUT_HINT = 'what it found until then is listed, but no level selects it; if macOS asked for access to a folder, answer that and scan again';
 
 /** Why a task script's meta or scan failed (timeout, exit code), null if it did not. */
 export function scriptError(r: {code: number | null; stderr: string; timedOut: boolean}, what: 'meta' | 'scan', limitSec: number) {
-	return r.timedOut ? `${what} took longer than ${limitSec} s` : r.code !== 0 ? r.stderr || `exit code ${r.code}` : null;
+	return r.timedOut ? `${what} took longer than ${limitSec} s${what === 'scan' ? ` (${TIMEOUT_HINT})` : ''}` : r.code !== 0 ? r.stderr || `exit code ${r.code}` : null;
 }
 
 /** What is wrong with a task's meta values. */
@@ -218,12 +230,14 @@ export function metaProblems(v: Record<string, string>) {
 	if (!v.title) p.push('meta: TITLE is empty');
 	if (!(v.section in SECTIONS)) p.push(`meta: SECTION "${v.section ?? ''}" is not one of ${Object.keys(SECTIONS).join(', ')}`);
 	if (v.recommended !== 'yes' && v.recommended !== 'no') p.push(`meta: RECOMMENDED "${v.recommended ?? ''}" must be yes or no`);
+	if (v.refills !== undefined && v.refills !== 'yes' && v.refills !== 'no') p.push(`meta: REFILLS "${v.refills}" must be yes or no`);
 	if (!/^[1-9]\d*$/.test(v.timeout ?? '')) p.push(`meta: TIMEOUT "${v.timeout ?? ''}" must be a whole number of seconds`);
 	return p;
 }
 
 export type ScanLine =
-	| {kind: 'item'; id: string; label: string; kb: number | null; recommended: boolean; manual: boolean; detail: string; inUse: string}
+	| {kind: 'item'; id: string; label: string; kb: number | null; recommended: boolean; manual: boolean; detail: string; inUse: string; refills?: boolean}
+	| {kind: 'denied'; path: string}
 	| {kind: 'note'; text: string}
 	| {kind: 'restart'; kb: number; exact: boolean; text: string}
 	| {kind: 'blank'}
@@ -240,16 +254,18 @@ export function scanLine(f: string[], seen: Set<string>): ScanLine {
 			? {kind: 'restart', kb: Number(kb), exact: precision === 'exact', text}
 			: invalid('a restart line is restart<TAB><kB><TAB><exact|rough><TAB><text>');
 	}
-	if (f[0] !== 'item') return invalid('not an item, note or restart line: print other output to stderr');
-	if (f.length < 5 || f.length > 7) return invalid(`an item line has 5 to 7 tab-separated fields, this one has ${f.length}`);
-	const [, kb, rec, id, inUse, label = '', detail = ''] = f;
+	if (f[0] === 'denied') return f.length === 2 && f[1].startsWith('/') ? {kind: 'denied', path: f[1]} : invalid('a denied line is denied<TAB><absolute path>');
+	if (f[0] !== 'item') return invalid('not an item, note, denied or restart line: print other output to stderr');
+	if (f.length < 5 || f.length > 8) return invalid(`an item line has 5 to 8 tab-separated fields, this one has ${f.length}`);
+	const [, kb, rec, id, inUse, label = '', detail = '', refills] = f;
 	if (!/^(\d+|-)$/.test(kb)) return invalid(`size "${kb}" must be a number of kB or -`);
 	if (rec !== 'yes' && rec !== 'no' && rec !== 'manual') return invalid(`recommended "${rec}" must be yes, no or manual`);
+	if (refills !== undefined && refills !== 'yes' && refills !== 'no') return invalid(`refills "${refills}" must be yes or no`);
 	if (!id.startsWith('/') && !id.startsWith('@')) return invalid(`item id "${id}" must be an absolute path, @, @@<name> or @<name>`);
 	if (id.startsWith('/') && id.split('/').includes('..')) return invalid(`item id "${id}" must not contain ..`);
 	if (seen.has(id)) return invalid(`item id "${id}" is listed twice`);
 	seen.add(id);
-	return {kind: 'item', id, label, kb: kb === '-' ? null : Number(kb), recommended: rec === 'yes', manual: rec === 'manual', detail, inUse};
+	return {kind: 'item', id, label, kb: kb === '-' ? null : Number(kb), recommended: rec === 'yes', manual: rec === 'manual', detail, inUse, ...(refills === undefined ? {} : {refills: refills === 'yes'})};
 }
 
 /** The message for an invalid scan line (line counts from 1). */
@@ -329,6 +345,8 @@ export class Engine {
 	tasks: Task[] = [];
 	blocks: Block[] = []; // of the analysis script
 	restarts: Restart[] = []; // of adviseRestart()
+	private analysisDenied: string[] = []; // folders the analysis may not read
+	analysisError = ''; // why the analysis is incomplete, '' = it is complete
 	analyzing = false;
 	freeBefore = freeKb();
 	freeNow = this.freeBefore;
@@ -394,12 +412,14 @@ export class Engine {
 				riskNote: meta.riskNote ?? '',
 				command: meta.command ?? '',
 				recommended: meta.recommended === 'yes',
+				refills: meta.refills === 'yes' ? 'yes' : 'no',
 				blockedBy: meta.blockedBy ?? '',
 				blockedName: meta.blockedName ?? '',
 				source,
 				timeout: Number(meta.timeout) || 900,
 				state: 'waiting',
 				notes: [],
+				denied: [],
 				restarts: [],
 				items: [],
 				metaError,
@@ -414,9 +434,11 @@ export class Engine {
 
 	/** Forgets scan and analysis results, so scan() and analyze() can run again. */
 	reset() {
-		for (const t of this.tasks) Object.assign(t, {state: 'waiting', items: [], notes: [], restarts: [], error: undefined});
+		for (const t of this.tasks) Object.assign(t, {state: 'waiting', items: [], notes: [], denied: [], restarts: [], error: undefined, timedOut: undefined});
 		this.blocks = [];
 		this.restarts = [];
+		this.analysisDenied = [];
+		this.analysisError = '';
 		this.freeNow = freeKb();
 		this.onChange();
 	}
@@ -441,15 +463,16 @@ export class Engine {
 			n++;
 			if (line.kind === 'item') {
 				const {kind, ...item} = line;
-				t.items.push({...item, ...pathInfo(item.id), selected: false, status: 'pending'});
+				t.items.push({refills: t.refills === 'yes', ...item, ...pathInfo(item.id), selected: false, status: 'pending'});
 			} else if (line.kind === 'note') t.notes.push(line.text);
+			else if (line.kind === 'denied') t.denied.push(line.path);
 			else if (line.kind === 'restart') t.restarts.push(line);
 			else if (line.kind === 'invalid') invalid.push(lineError(n, f, line.problem));
 		});
 		t.items.sort((a, b) => (b.kb ?? 0) - (a.kb ?? 0));
 		// A scan that failed or broke the protocol may have hidden items: never selected by a level.
 		const error = scriptError(result, 'scan', SCAN_TIMEOUT) ?? (invalid.length ? invalid.join('; ') : null);
-		if (error) Object.assign(t, {state: 'error', error});
+		if (error) Object.assign(t, {state: 'error', error, timedOut: result.timedOut});
 		else t.state = t.items.length ? 'ready' : 'empty';
 		this.onChange();
 	}
@@ -460,10 +483,20 @@ export class Engine {
 		this.onChange();
 	}
 
-	/** Every finding: the restart advice first, then the analysis. */
+	/** Folders that tasks or the analysis may not read. */
+	get denied() {
+		return [...new Set([...this.tasks.flatMap(t => t.denied), ...this.analysisDenied])].sort();
+	}
+
+	/** Every finding: what is missing from the results and the restart advice first, then the analysis. */
 	get findings() {
+		const missing: Block[] = [];
+		const warn = (title: string, text: string[], command = '', rows: Block['rows'] = []) => missing.push({level: 'warn', title, bars: [], text, command, rows});
+		const {denied} = this;
+		if (denied.length) warn(`No access to ${denied.length} folder${denied.length === 1 ? '' : 's'}`, [ACCESS_HELP], ACCESS_COMMAND, denied.map(p => ({label: p.replace(homedir(), '~'), copy: p})));
+		if (this.analysisError) warn('The analysis is incomplete', [`${this.analysisError} The findings below are what it got to; others are missing. Scan again to retry.`]);
 		const restart = restartBlock(this.restarts);
-		return restart ? [restart, ...this.blocks] : this.blocks;
+		return [...missing, ...(restart ? [restart] : []), ...this.blocks];
 	}
 
 	async analyze() {
@@ -471,8 +504,9 @@ export class Engine {
 		if (!existsSync(file)) return;
 		this.analyzing = true;
 		this.onChange();
-		await runScript(file, [], 300, ([kind, a = '', b = '', ...rest]) => {
+		const result = await runScript(file, [], ANALYSIS_TIMEOUT, ([kind, a = '', b = '', ...rest]) => {
 			const block = this.blocks.at(-1);
+			if (kind === 'denied') return void this.analysisDenied.push(a);
 			if (kind === 'block') this.blocks.push({level: a === 'warn' ? 'warn' : 'info', title: b, bars: [], text: [], command: '', rows: []});
 			else if (!block) return;
 			else if (kind === 'text') block.text.push(a);
@@ -486,6 +520,8 @@ export class Engine {
 			}
 			this.onChange();
 		});
+		if (result.timedOut) this.analysisError = `It took longer than ${ANALYSIS_TIMEOUT} s and was stopped.`;
+		else if (result.code !== 0) this.analysisError = `It failed: ${result.stderr.split('\n').at(-1) || `exit code ${result.code}`}.`;
 		this.analyzing = false;
 		this.onChange();
 	}
@@ -722,6 +758,7 @@ export class Engine {
 				freedKb: i.freedKb ?? null,
 				recommended: i.recommended,
 				manual: i.manual,
+				refills: i.refills,
 				detail: i.detail,
 				riskNote: t.riskNote,
 			};
@@ -745,7 +782,7 @@ export class Engine {
 			summary: {
 				items: items.length,
 				expectedKb: sum(items),
-				cleaned: {items: ok.length, expectedKb: sum(ok)},
+				cleaned: {items: ok.length, expectedKb: sum(ok), refillsKb: refillKb(ok)},
 				recommended: {items: recommended.length, expectedKb: sum(recommended)},
 				failed: failed.length,
 				skipped: skipped.length,
@@ -756,6 +793,7 @@ export class Engine {
 			lowFreed: this.why,
 			sudo: this.sudo,
 			scanErrors,
+			denied: this.denied,
 			findings: scanOnly ? findingsJson(this.findings) : null,
 			items: entries,
 			log: this.runLog,
@@ -788,7 +826,7 @@ export class Engine {
 				`Free space:  ${humanKb(this.freeNow)}`,
 			] : [
 				`Items:       ${items.length}, ~${humanKb(sum(items))}`,
-				`${this.dryRun ? 'Would clean:' : 'Cleaned:    '} ${ok.length} items, ~${humanKb(sum(ok))}`,
+				`${this.dryRun ? 'Would clean:' : 'Cleaned:    '} ${ok.length} items, ~${humanKb(sum(ok))}${refillKb(ok) ? ` (~${humanKb(refillKb(ok))} of it caches that fill up again with use)` : ''}`,
 				`Failed:      ${failed.length}`,
 				`Skipped:     ${skipped.length}${this.stopping ? ' (stopped by the user)' : ''}`,
 				...(interrupted.length ? [`Interrupted: ${interrupted.length} (may be partly cleaned; running them again is safe)`] : []),
@@ -796,6 +834,7 @@ export class Engine {
 				...(this.notFreeKb !== null ? [`Not free yet: ~${humanKb(this.notFreeKb)}, cause not measured (possible causes below)`] : []),
 			]),
 			...(scanErrors.length ? ['', 'Scan errors', '-----------', ...scanErrors.map(e => `${e.title} [${e.task}]: ${e.error}`)] : []),
+			...(this.denied.length ? ['', 'No access', '---------', ACCESS_HELP, ...this.denied] : []),
 			...(scanOnly && this.findings.length ? ['', 'Analysis', '--------', ...blockLines(this.findings)] : []),
 			...(this.why.length ? ['', 'Why less space may have come free', '---------------------------------', ...this.why.map(w => `- ${w}`)] : []),
 			...(failed.length ? ['', 'Failures', '--------', ...failed.map(i => `${itemName(taskOf(i), i)}: ${i.error}`)] : []),

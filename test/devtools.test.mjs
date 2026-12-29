@@ -11,7 +11,7 @@ import {makeCase, q} from './support/case.mjs';
 function devCase(t, task) {
 	const c = makeCase(t);
 	c.builtIn(task);
-	for (const k of ['NVM_DIR', 'PYENV_ROOT', 'RUSTUP_HOME', 'CARGO_HOME', 'GRADLE_USER_HOME', 'DENO_DIR', 'HF_HOME', 'HF_HUB_CACHE']) delete c.env[k];
+	for (const k of ['NVM_DIR', 'PYENV_ROOT', 'RUSTUP_HOME', 'CARGO_HOME', 'GRADLE_USER_HOME', 'DENO_DIR', 'HF_HOME', 'HF_HUB_CACHE', 'BUN_INSTALL', 'BUN_INSTALL_CACHE_DIR']) delete c.env[k];
 	const log = join(c.dir, 'tool-calls');
 	const tool = (name, body = '') => c.stub(name, `echo "${name} $*" >>${q(log)}\n${body}`);
 	for (const name of ['npm', 'pnpm', 'pip3', 'uv', 'bun', 'go', 'rustup', 'pyenv', 'ollama']) tool(name);
@@ -200,4 +200,81 @@ test('ai_models: port 11434 of another program (a tunnel, a container) is never 
 	assert.deepEqual(await d.scan(), []);
 	assert.equal((await d.run('@@ollama:llama3:8b'))[2], 'Ollama is not running');
 	assert.deepEqual(d.calls(), []);
+});
+
+test('cache_chrome: only Chrome, never Android Studio (its Local History is in there) or other Google apps', async t => {
+	const d = devCase(t, 'cache_chrome');
+	const g = 'Library/Caches/Google';
+	d.files(`${g}/Chrome/a`, `${g}/Chrome Canary/a`, `${g}/AndroidStudio2026.1/LocalHistory/changes.storageData`, `${g}/ChromeRemoteDesktop/a`, `${g}/Other/a`);
+	assert.deepEqual((await d.scan()).map(i => i.id).sort(), [d.path(`${g}/Chrome`), d.path(`${g}/Chrome Canary`)]);
+});
+
+const DAYS = 86400000;
+const age = (days, ...paths) => paths.forEach(p => utimesSync(p, new Date(Date.now() - days * DAYS), new Date(Date.now() - days * DAYS)));
+
+test('stale_node_modules: a change at any depth, or anywhere in the repository, keeps it', async t => {
+	const d = devCase(t, 'stale_node_modules');
+	/** A project whose files and folders are all 200 days old. */
+	const project = (name, ...files) => {
+		d.files(...files.map(f => `${name}/${f}`), `${name}/node_modules/x/new.js`);
+		const all = new Set(files.flatMap(f => f.split('/').map((_, n, parts) => parts.slice(0, n + 1).join('/'))));
+		age(200, ...[...all].map(f => d.path(`${name}/${f}`)), d.path(name));
+	};
+	project('p/old', 'src/ui/deep/b.ts');
+	project('p/edited', 'src/ui/deep/b.ts');
+	writeFileSync(d.path('p/edited/src/ui/deep/b.ts'), 'edited');
+	project('mono', '.git/HEAD', 'a/index.js', 'b/src/index.js');
+	d.files('mono/a/node_modules/x/i.js');
+	age(200, d.path('mono/a'), d.path('mono'));
+	const nm = p => d.path(`${p}/node_modules`);
+	const found = async () => (await d.scan()).map(i => i.id).sort();
+	assert.deepEqual(await found(), [nm('mono'), nm('mono/a'), nm('p/old')].sort());
+	writeFileSync(d.path('mono/b/src/index.js'), 'edited');
+	assert.deepEqual(await found(), [nm('p/old')], 'a change in package b keeps package a');
+	writeFileSync(d.path('p/old/src/ui/deep/b.ts'), 'edited since the scan');
+	assert.deepEqual(await d.run(nm('p/old')), ['skip', nm('p/old'), 'the project changed since the scan']);
+	assert.ok(d.has('p/old/node_modules/x/new.js'));
+});
+
+test('downloads_old: an item that arrived now is not old, whatever date it carries', async t => {
+	const d = devCase(t, 'downloads_old');
+	const [zip, dmg, week, photo] = d.files('Downloads/unpacked', 'Downloads/new.dmg', 'Downloads/Old.DMG', 'Downloads/photo.jpg');
+	d.files('Downloads/folder/a/new', 'Downloads/.hidden');
+	age(400, zip, d.path('Downloads/folder/a'), d.path('Downloads/folder'), d.path('Downloads/.hidden'));
+	age(10, week, photo);
+	assert.deepEqual(await d.scan(), [], 'all of them arrived a moment ago');
+	// A test cannot set the arrival time (ctime): a find without that condition leaves the date.
+	d.c.stub('find', `a=(); skip=0
+for x; do
+  if [ "$x" = -ctime ]; then unset "a[\${#a[@]}-1]"; skip=1; continue; fi
+  if [ $skip = 1 ]; then skip=0; continue; fi
+  a+=("$x")
+done
+exec /usr/bin/find "\${a[@]}"`);
+	assert.deepEqual((await d.scan()).map(i => i.id).sort(), [week, zip].sort());
+	assert.ok(existsSync(dmg));
+});
+
+test('package_managers: sizes come from the folder the tool names; without an answer, from the usual one', async t => {
+	const d = devCase(t, 'package_managers');
+	d.files('moved/npm/_cacache/a', 'moved/npm/_cacache/b', '.npm/_cacache/a', 'moved/bun/a', '.bun/install/cache/a', '.bun/install/cache/b');
+	const size = async id => Number((await d.scan()).find(i => i.id === id)?.kb ?? 0);
+	const [npm, bun] = [await size('@@npm'), await size('@@bun')];
+	d.tool('npm', `[ "$*" = "config get cache" ] && echo ${q(d.path('moved/npm'))}`);
+	d.tool('bun', `[ "$*" = "pm cache" ] && echo ${q(d.path('moved/bun'))}`);
+	assert.ok(await size('@@npm') > npm && await size('@@bun') < bun);
+	d.tool('bun', 'echo "error: No package.json was found"; exit 1');
+	assert.equal(await size('@@bun'), bun);
+});
+
+test('has: a tool in /usr/bin counts only when developer tools are installed (pip3 is a stub without them)', async t => {
+	const c = makeCase(t);
+	c.task('stub', {scan: 'if has env; then note yes; else note no; fi; if has own; then note own; fi'});
+	c.stub('own', '');
+	c.env.PATH = `${c.bin}:/usr/bin:/bin`;
+	const notes = async () => (await c.bash('stub', 'scan')).lines.map(l => l[1]);
+	c.stub('xcode-select', 'exit 2');
+	assert.deepEqual(await notes(), ['no', 'own']);
+	c.stub('xcode-select', 'echo /Library/Developer/CommandLineTools');
+	assert.deepEqual(await notes(), ['yes', 'own']);
 });

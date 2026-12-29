@@ -8,6 +8,7 @@
 #   row\t<label>\t<value>   one line of a list; the value is copied on Enter
 #   bar\t<caption>\t<label>\t<kB>\t<color>[\t<label>\t<kB>\t<color>…]
 #                          a bar of segments; color is an Ink color name, "none" = empty
+#   denied\t<path>         a folder macOS does not let tmpura read; it needs no block
 set -u
 PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 export HOMEBREW_NO_AUTO_UPDATE=1
@@ -25,6 +26,19 @@ size_rows() {
 # "~" in a replacement is expanded to $HOME by bash 5.2+, from a variable it is not.
 TILDE="~"
 is_num() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
+
+# ---------- access ----------
+# macOS privacy protection makes blocked folders look empty: name them, or the findings below mislead.
+for d in Desktop Documents Downloads .Trash Library/Containers "Library/Application Support/MobileSync/Backup"; do
+  [ -d "$HOME/$d" ] && ! ls "$HOME/$d" >/dev/null 2>&1 && printf 'denied\t%s\n' "$HOME/$d"
+done
+errors=$(mktemp "${TMPDIR:-/tmp}/tmpura.XXXXXX") || exit 1
+trap 'rm -f "$errors"' EXIT
+# After a search with 2>"$errors": says how many places are missing from it.
+unread() {
+  local n; n=$(grep -cE 'Operation not permitted|Permission denied' "$errors")
+  [ "$n" -eq 0 ] || text "$n places could not be read and are missing here."
+}
 
 # ---------- disk ----------
 read -r total free <<<"$(df -k "$HOME" | awk 'NR==2 {print $2, $4}')"
@@ -58,8 +72,8 @@ if is_num "$boot"; then
   days=$(( ($(date +%s) - boot) / 86400 ))
   if [ "$days" -gt 14 ]; then
     block info "Running for $days days without a restart"
-    text "A restart frees swap and clears stuck processes."
-    cmd "sudo shutdown -r now"
+    text "A restart frees swap and clears stuck processes. The command asks every app to quit first, so you can save your work; an app that waits for your answer stops the restart."
+    cmd "osascript -e 'tell application \"System Events\" to restart'"
   fi
 fi
 
@@ -185,12 +199,28 @@ vm_block "Claude Cowork VM" \
 # ---------- large folders and files ----------
 block info "Largest app data folders (over 2 GB)"
 text "Delete the data inside the app, or uninstall it. Enter copies the path."
-du -sk "$HOME/Library/Application Support"/* "$HOME/Library/Containers"/* 2>/dev/null |
-  sort -rn | awk '$1 > 2097152' | head -10 | size_rows
+rows=$(du -sk "$HOME/Library/Application Support"/* "$HOME/Library/Containers"/* 2>"$errors" |
+  sort -rn | awk '$1 > 2097152' | head -10 | size_rows)
+unread
+[ -z "$rows" ] || printf '%s\n' "$rows"
 
+# Tools keep caches, AI models and disk images in hidden folders. ~/.cache and ~/.local/share are shared by many
+# tools: their folders are listed one by one.
+block info "Largest hidden folders and files in your home folder (over 1 GB)"
+text "Tool data: caches, AI models, virtual machines, language versions. The Cleanup tab offers what is safe to clean; remove the rest with the tool it belongs to. Enter copies the path."
+rows=$(for p in "$HOME"/.[!.]* "$HOME/.cache"/* "$HOME/.cache"/.[!.]* "$HOME/.local"/* "$HOME/.local/share"/*; do
+    case "$p" in "$HOME/.Trash"|"$HOME/.cache"|"$HOME/.local"|"$HOME/.local/share") continue ;; esac
+    [ -e "$p" ] && [ ! -L "$p" ] && printf '%s\0' "$p"
+  done | xargs -0 du -sk 2>"$errors" | sort -rn | awk '$1 > 1048576' | head -15 | size_rows)
+unread
+[ -z "$rows" ] || printf '%s\n' "$rows"
+
+# Hidden folders inside projects count too (.git, .venv); the ones right in the home folder are listed above.
 block info "Files over 1 GB outside ~/Library"
-text "Enter copies the path."
-find "$HOME" \( -path "$HOME/Library" -o -name '.*' -o -name node_modules \) -prune \
-    -o -type f -size +1G -exec du -sk {} + 2>/dev/null |
-  sort -rn | head -20 | size_rows
+text "Hidden folders of your home folder are in the list above. Enter copies the path."
+rows=$(find "$HOME" \( -path "$HOME/Library" -o -path "$HOME/.*" -o -name node_modules \) -prune \
+    -o -type f -size +1G -exec du -sk {} + 2>"$errors" |
+  sort -rn | head -20 | size_rows)
+unread
+[ -z "$rows" ] || printf '%s\n' "$rows"
 exit 0

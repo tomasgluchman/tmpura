@@ -31,7 +31,7 @@ test('dry and real run reports of the CLI agree, and a failing item does not sto
 	assert.deepEqual(c.calls('r'), [ok1, fail, ok2]);
 	assert.deepEqual(c.movedFiles('r'), ['ok1', 'ok2']);
 	assert.deepEqual(report.startedBy, {via: 'cli'});
-	assert.deepEqual(report.summary.cleaned, {items: 2, expectedKb: 24});
+	assert.deepEqual(report.summary.cleaned, {items: 2, expectedKb: 24, refillsKb: 24});
 });
 
 test('headless with nothing selected writes a scan-only report and runs nothing', async t => {

@@ -89,7 +89,7 @@ export function select(engine: Engine, wanted: Wanted[], fromPlan: boolean): Ite
 		let task = tasks.get(w.task);
 		if (!task) {
 			// No such task (anymore): a placeholder keeps the item in the report.
-			task = {id: w.task, file: '', title: w.task, section: 'caches', riskNote: '', command: '', recommended: false, blockedBy: '', blockedName: '', source: 'user', timeout: 0, state: 'error', error: 'no such task', notes: [], restarts: [], items: []} satisfies Task;
+			task = {id: w.task, file: '', title: w.task, section: 'caches', riskNote: '', command: '', recommended: false, refills: 'no', blockedBy: '', blockedName: '', source: 'user', timeout: 0, state: 'error', error: 'no such task', notes: [], denied: [], restarts: [], items: []} satisfies Task;
 			engine.tasks.push(task);
 			tasks.set(task.id, task);
 			items.set(task, new Map());
@@ -102,7 +102,7 @@ export function select(engine: Engine, wanted: Wanted[], fromPlan: boolean): Ite
 			: fromPlan && (w.inode ?? null) !== item.inode ? 'changed since plan: another file or folder is in its place'
 			: '';
 		if (!item) {
-			item = {id: w.id, label: w.name ?? '', kb: w.expectedKb ?? null, recommended: false, manual: false, detail: '', inUse: '', created: null, inode: null, mtime: null, selected: false, status: 'pending'};
+			item = {id: w.id, label: w.name ?? '', kb: w.expectedKb ?? null, recommended: false, manual: false, refills: false, detail: '', inUse: '', created: null, inode: null, mtime: null, selected: false, status: 'pending'};
 			task.items.push(item);
 			items.get(task)!.set(w.id, item);
 		}

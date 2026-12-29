@@ -1,7 +1,7 @@
 // Run without UI (cron/launchd): scans and prints progress to stdout; with --run (or --dry-run) it also
 // runs the items of the chosen level.
 
-import {blockLines, Engine, humanKb, killScripts, type Level, VERSION} from './engine.ts';
+import {blockLines, Engine, humanKb, refillKb, killScripts, type Level, VERSION} from './engine.ts';
 import {cachedUpdate} from './update.ts';
 
 /**
@@ -43,6 +43,7 @@ export async function headless(level: Level, dryRun: boolean, run: boolean) {
 		const busy = t.items.filter(i => i.inUse);
 		if (busy.length) engine.note(`· ${t.title}: ${busy.length} item(s) skipped, in use by ${busy[0].inUse}`);
 		if (t.error) engine.note(`! ${t.title}: ${t.error}`);
+		if (t.denied.length) engine.note(`! ${t.title}: no access to ${t.denied.join(', ')} (allow Full Disk Access, see the finding above)`);
 		for (const n of t.notes) engine.note(`· ${t.title}: ${n}`);
 	}
 
@@ -50,7 +51,7 @@ export async function headless(level: Level, dryRun: boolean, run: boolean) {
 	if (run || dryRun) {
 		engine.select(level);
 		const selected = engine.selected();
-		engine.note(`selected ${selected.length} item(s) (${level}), ~${humanKb(selected.reduce((s, i) => s + (i.kb ?? 0), 0))}`);
+		engine.note(`selected ${selected.length} item(s) (${level}), ~${humanKb(selected.reduce((s, i) => s + (i.kb ?? 0), 0))}${refillKb(selected) ? ` (~${humanKb(refillKb(selected))} of it caches that fill up again with use)` : ''}`);
 		if (selected.length) await engine.run(origin);
 		else engine.reportScan(origin);
 	} else {

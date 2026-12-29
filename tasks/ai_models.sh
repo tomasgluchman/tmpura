@@ -48,7 +48,7 @@ scan() {
   done
   if [ -n "$(ls -A "$CHROME" 2>/dev/null)" ]; then
     name=""; pgrep -f "Google Chrome.app" >/dev/null 2>&1 && name=$(busy "$CHROME") && name=Chrome
-    member_path "$CHROME" "Chrome: built-in AI model" no "Chrome's own AI features stop until it downloads the model again" "$name"
+    REFILLS=yes member_path "$CHROME" "Chrome: built-in AI model" no "Chrome's own AI features stop until it downloads the model again" "$name"
   fi
   return 0
 }

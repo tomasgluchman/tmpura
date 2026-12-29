@@ -79,8 +79,8 @@ test('the scan estimate per level matches the hand-counted fixtures', async t =>
 	assert.equal(r.code, 1, 'a failed scan makes the exit code 1');
 	const doc = JSON.parse(r.stdout);
 	assert.deepEqual(doc.estimate, {
-		recommended: {items: 2, kb: 100, unknownSize: 1},
-		all: {items: 6, kb: 157, unknownSize: 2},
+		recommended: {items: 2, kb: 100, refillsKb: 100, unknownSize: 1},
+		all: {items: 6, kb: 157, refillsKb: 157, unknownSize: 2},
 	});
 	assert.equal(doc.tasks.find(x => x.id === 'e3').error, 'fixture scan failure');
 });
