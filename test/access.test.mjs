@@ -60,6 +60,35 @@ test('an item that is partly unreadable is not recommended and says why', {skip:
 	});
 });
 
+test('a command item measured with dir_kb: partly unreadable is not recommended, and only that item', {skip: asRoot}, async t => {
+	const c = makeCase(t);
+	const d = c.inputs('cmd');
+	c.task('cmd', {scan: 'member_cmd part Part "$(dir_kb "$IN/part")" yes "a detail"; member_cmd whole Whole "$(dir_kb "$IN/whole")" yes; option_cmd opt Opt "$(dir_kb "$IN/part")"; item_cmd "$(dir_kb "$IN/part")"; member_cmd none None "$(dir_kb "$IN/none")" yes'});
+	for (const p of ['part/a', 'part/secret/a', 'whole/a']) file(join(d, p));
+	await blocked(join(d, 'part/secret'), async () => {
+		const items = Object.fromEntries((await c.bash('cmd', 'scan')).lines.map(([, , rec, id, , , detail]) => [id, [rec, detail]]));
+		const partly = 'part of it cannot be read, so the size is a minimum and cleaning it can fail';
+		assert.deepEqual(items, {'@@part': ['no', `a detail; ${partly}`], '@@whole': ['yes', ''], '@opt': ['no', partly], '@': ['no', partly]});
+	});
+});
+
+test('a scan that failed: neither level selects its items, in the item list either', async t => {
+	const c = makeCase(t);
+	c.task('broken', {scan: 'children "$IN" | sized; return 1'});
+	c.task('fine');
+	const items = [c.input('broken', 'a'), c.input('fine', 'b')];
+	for (const level of ['recommended', 'all']) {
+		const e = c.engine({dryRun: true, origin: {via: 'dashboard'}});
+		await e.event('scanned');
+		e.send({level, only: items});
+		assert.deepEqual((await e.event('done')).items.map(i => [i.task, i.status]).sort(), [['broken', 'pending'], ['fine', 'ok']], level);
+	}
+	const e = c.engine({dryRun: true, origin: {via: 'dashboard'}});
+	await e.event('scanned');
+	e.send({level: 'all', only: []});
+	assert.ok((await e.event('done')).items.every(i => i.status === 'pending'), 'items the list does not show stay as they are');
+});
+
 test('an analysis that breaks off says so and exits 1; the findings before it stay', async t => {
 	const c = makeCase(t);
 	writeFileSync(analyzer(c), `${MARK}\nprintf 'block\\tinfo\\tFirst\\n'\necho 'disk gone' >&2\nexit 4\n`);
@@ -68,6 +97,11 @@ test('an analysis that breaks off says so and exits 1; the findings before it st
 	const {findings} = JSON.parse(r.stdout);
 	assert.deepEqual(findings.map(f => [f.level, f.title]), [['warn', 'The analysis is incomplete'], ['info', 'First']]);
 	assert.match(findings[0].text[0], /disk gone/);
+	assert.match((await c.tmpura(['analyze'])).stdout, /! The analysis is incomplete\n    .*disk gone/);
+	const headless = await c.tmpura(['--headless']);
+	assert.match(headless.stdout, /disk gone/);
+	const id = JSON.parse((await c.tmpura(['reports', '--json'])).stdout).reports[0].id;
+	assert.match((await c.tmpura(['report', id])).stdout, /disk gone/);
 });
 
 test('refills: the default of the section, the task\'s own value, and one member of a task', async t => {

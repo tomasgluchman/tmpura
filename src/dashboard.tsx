@@ -7,7 +7,7 @@ import type React from 'react';
 import {useEffect, useRef, useState} from 'react';
 import {configError} from './config.ts';
 import {autoCheckOff, fetchLatest, isNewer} from './update.ts';
-import {type Bar, type Engine, humanKb, refillKb, type Item, type Level, SECTIONS, type Task, VERSION, isOption, itemName, signedKb} from './engine.ts';
+import {type Bar, type Engine, humanKb, refillKb, sumKb, type Item, type Level, SECTIONS, type Task, VERSION, isOption, itemName, signedKb} from './engine.ts';
 
 // const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
 const SPIN = ' ∙○◎●◉⦿◉●◎○∙  ';
@@ -24,7 +24,7 @@ type Phase = 'scan' | 'idle' | 'confirm' | 'run' | 'stop' | 'finished';
 type Sort = (typeof SORTS)[number];
 
 const tilde = (p: string) => (p.startsWith(HOME) ? `~${p.slice(HOME.length)}` : p);
-const sumKb = (items: Item[]) => (items.every(i => i.kb === null) ? null : items.reduce((s, i) => s + (i.kb ?? 0), 0));
+const knownKb = (items: Item[]) => (items.every(i => i.kb === null) ? null : sumKb(items));
 const date = (ms: number | null) => (ms ? new Date(ms).toISOString().slice(0, 10) : '');
 const windowStart = (cursor: number, len: number, height: number) => Math.max(0, Math.min(cursor - Math.floor(height / 3), len - height));
 const next = <T,>(list: readonly T[], x: T) => list[(list.indexOf(x) + 1) % list.length];
@@ -257,8 +257,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 	/** Ctrl+A / Ctrl+R / Ctrl+N: all, recommended or no items (only the shown ones in the item list). */
 	const selectLevel = (level: Level) => {
 		touched.current = true;
-		if (!detail) return engine.select(level);
-		for (const i of visible.filter(engine.selectable)) i.selected = !i.manual && (level === 'all' || (level === 'recommended' && i.recommended));
+		engine.select(level, detail ? visible : undefined);
 	};
 	const levelKey = (input: string): Level | undefined => ({a: 'all', r: 'recommended', n: 'none'} as Record<string, Level>)[input];
 	const move = (pos: number, len: number, key: {upArrow: boolean; downArrow: boolean; pageUp: boolean; pageDown: boolean; home: boolean; end: boolean}) =>
@@ -419,7 +418,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 					<Text bold={active} dimColor={t.state === 'empty'} wrap="truncate-end">{t.title}</Text>
 				</Box>
 				<Box width={13} flexShrink={0} justifyContent="flex-end">{main.length ? tag(main) : <Text> </Text>}</Box>
-				<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{pending.length ? humanKb(sumKb(pending)) : ''}<Text color="cyan">{pending.some(i => i.refills) ? ' ↻' : '  '}</Text></Text></Box>
+				<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{pending.length ? humanKb(knownKb(pending)) : ''}<Text color="cyan">{pending.some(i => i.refills) ? ' ↻' : '  '}</Text></Text></Box>
 				<Box width={24} flexShrink={0} justifyContent="flex-end">{status}</Box>
 			</Box>
 		);
@@ -439,7 +438,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 					</Text>
 				</Box>
 				<Box width={13} flexShrink={0} justifyContent="flex-end">{tag([o])}</Box>
-				<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{o.status === 'pending' && o.kb !== null ? humanKb(o.kb) : ''}  </Text></Box>
+				<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{o.status === 'pending' && o.kb !== null ? humanKb(o.kb) : ''}<Text color="cyan">{o.status === 'pending' && o.refills ? ' ↻' : '  '}</Text></Text></Box>
 				<Box width={24} flexShrink={0} justifyContent="flex-end">
 					{o.status === 'ok' ? <Text color="green">✓</Text> : o.status === 'err' ? <Text color="red">✗ {o.error}</Text> : o.status === 'skipped' ? <Text color="yellow">– {o.error}</Text> : o.status === 'interrupted' ? <Text color="red">! interrupted</Text> : <Text dimColor>option</Text>}
 				</Box>
@@ -495,7 +494,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 							<Box width={12} flexShrink={0}>
 								{i.inUse ? <Text color="yellow">in use</Text> : i.recommended ? <Text color="green">recommended</Text> : i.manual ? <Text color="red">careful</Text> : <Text color="yellow">review</Text>}
 							</Box>
-							<Box width={10} flexShrink={0} justifyContent="flex-end"><Text>{humanKb(i.kb)}</Text></Box>
+							<Box width={12} flexShrink={0} justifyContent="flex-end"><Text>{humanKb(i.kb)}<Text color="cyan">{i.refills ? ' ↻' : '  '}</Text></Text></Box>
 							<Box width={12} flexShrink={0} justifyContent="flex-end"><Text dimColor>{date(i.created)}</Text></Box>
 							<Box flexGrow={1} flexShrink={1} marginLeft={2}>
 								<Text bold={n === itemCursor} wrap={i.label ? 'truncate-end' : 'truncate-start'}>{i.id.startsWith('@') || i.label ? itemName(task, i) : tilde(i.id)}{i.detail ? <Text dimColor bold={false}> · {i.detail}</Text> : null}</Text>
@@ -538,7 +537,6 @@ export function Dashboard({engine}: {engine: Engine}) {
 		return tasks.filter(t => t.items.some(i => set.has(i)));
 	};
 	const runTasks = tasksOf(runItems.current);
-	const kbOf = (list: Item[]) => list.reduce((s, i) => s + (i.kb ?? 0), 0);
 	const now = engine.current;
 	// The log area: panel minus border, three status lines, the log's top rule and, when finished, the buttons.
 	// Finished: the title line only, and the result panel (border, stats and a blank line, report line, sudo line, buttons).
@@ -584,7 +582,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 						{now?.item ? `now: ${now.item.id.startsWith('@') ? itemName(now.task, now.item) : tilde(now.item.id)} (${humanKb(now.item.kb)})` : ' '}
 					</Text>
 					<Text wrap="truncate-end">
-						cleaned <Text bold>~{humanKb(kbOf(runItems.current.filter(i => i.status === 'ok')))}</Text> of ~{humanKb(kbOf(runItems.current))} · free space <Text bold>{signedKb(measured)}</Text>
+						cleaned <Text bold>~{humanKb(sumKb(runItems.current.filter(i => i.status === 'ok')))}</Text> of ~{humanKb(sumKb(runItems.current))} · free space <Text bold>{signedKb(measured)}</Text>
 						<Text dimColor> (sizes from the scan; free space can come later: Time Machine snapshots, Trash, APFS)</Text>
 					</Text>
 				</>
@@ -598,8 +596,8 @@ export function Dashboard({engine}: {engine: Engine}) {
 				<Box flexDirection="column" alignItems="center" flexShrink={0} borderStyle="double" borderColor={doneColor}>
 					<Box flexDirection="column" width={Math.min(110, columns - 10)} marginBottom={1}>
 						{stat('Items', <>{countItems(runItems.current.length)} selected · <Text color="green">{count('ok')} {engine.dryRun ? 'would be cleaned' : 'cleaned'}</Text>{count('err') ? <Text color="red"> · {count('err')} failed</Text> : ''}{count('interrupted') ? <Text color="red"> · {count('interrupted')} interrupted (may be partly cleaned)</Text> : ''}{skipped ? <Text color="yellow"> · {skipped} skipped</Text> : ''}</>)}
-						{stat(engine.dryRun ? 'Would clean' : 'Cleaned', <><Text bold>~{humanKb(kbOf(runItems.current.filter(i => i.status === 'ok')))}</Text><Text dimColor> (sizes from the scan; ~{humanKb(kbOf(runItems.current))} selected in total)</Text></>)}
-						{stat('Free space', engine.dryRun ? <Text dimColor>unchanged: dry run</Text> : <><Text bold color={measured >= 0.5 * kbOf(runItems.current.filter(i => i.status === 'ok')) ? 'green' : 'yellow'}>{signedKb(measured)}</Text><Text dimColor> ({humanKb(engine.freeAtRun)} → {humanKb(engine.freeNow)})</Text>{engine.notFreeKb !== null ? <Text color="yellow"> · ~{humanKb(engine.notFreeKb)} not free yet</Text> : null}</>)}
+						{stat(engine.dryRun ? 'Would clean' : 'Cleaned', <><Text bold>~{humanKb(sumKb(runItems.current.filter(i => i.status === 'ok')))}</Text><Text dimColor> (sizes from the scan; ~{humanKb(sumKb(runItems.current))} selected in total)</Text></>)}
+						{stat('Free space', engine.dryRun ? <Text dimColor>unchanged: dry run</Text> : <><Text bold color={measured >= 0.5 * sumKb(runItems.current.filter(i => i.status === 'ok')) ? 'green' : 'yellow'}>{signedKb(measured)}</Text><Text dimColor> ({humanKb(engine.freeAtRun)} → {humanKb(engine.freeNow)})</Text>{engine.notFreeKb !== null ? <Text color="yellow"> · ~{humanKb(engine.notFreeKb)} not free yet</Text> : null}</>)}
 						{engine.why.length ? stat('Why less', <Text color="yellow">{engine.why[0]}</Text>, 2) : null}
 						{stat('Time', `${duration}${engine.why.length > 1 ? ` · ${engine.why.length - 1} more reason${engine.why.length > 2 ? 's' : ''} in the log and report` : ''}`)}
 					</Box>
@@ -627,7 +625,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 	) : runFocused ? (
 		<>
 			<Text bold>Run the cleanup</Text>
-			<Text wrap="truncate-end">{selected.length ? `${countItems(selected.length)} in ${tasksOf(selected).length} tasks, ~${humanKb(kbOf(selected))}` : 'Nothing selected yet'}</Text>
+			<Text wrap="truncate-end">{selected.length ? `${countItems(selected.length)} in ${tasksOf(selected).length} tasks, ~${humanKb(sumKb(selected))}` : 'Nothing selected yet'}</Text>
 			<Text dimColor wrap="truncate-end">Enter opens the confirmation · Ctrl+E runs from anywhere</Text>
 		</>
 	) : opt ? (
@@ -661,7 +659,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		progress = {
 			fraction: estimate(runItems.current),
 			label: `${phase === 'run' || phase === 'stop' ? `${spin} ${engine.stopping ? 'Stopping' : 'Cleaning'}` : 'Done'} ${done}/${runItems.current.length}` +
-				`${errors ? ` · ${errors} failed` : ''} · cleaned ~${humanKb(kbOf(runItems.current.filter(i => i.status === 'ok')))} of ~${humanKb(kbOf(runItems.current))}`,
+				`${errors ? ` · ${errors} failed` : ''} · cleaned ~${humanKb(sumKb(runItems.current.filter(i => i.status === 'ok')))} of ~${humanKb(sumKb(runItems.current))}`,
 		};
 	} else progress = {fraction: 0, label: 'Ready: select items, then press Ctrl+E to run'};
 	const barWidth = Math.max(10, Math.floor(columns * 0.45));
@@ -685,7 +683,7 @@ export function Dashboard({engine}: {engine: Engine}) {
 		: detail ? '↑↓ move · space/x select · ^A all · ^R recommended · ^N none (shown items) · s sort · f size · d created · / name · ^E run · Esc back'
 		: runFocused ? '↑ back to the list · Enter run · ^A all · ^R recommended · ^N none · r refresh · Tab analysis · q quit'
 		: '↑↓ move · n/p section · space select · Enter items · h empty · ^A all · ^R recommended · ^N none · ^E run · r refresh · Tab analysis · q quit';
-	const total = `selected ${selected.length} · ~${humanKb(selected.reduce((s, i) => s + (i.kb ?? 0), 0))}`;
+	const total = `selected ${selected.length} · ~${humanKb(sumKb(selected))}`;
 	const footer = (
 		<Box height={1} flexShrink={0}>
 			<Box flexGrow={1} flexShrink={1}>
@@ -745,8 +743,8 @@ export function Dashboard({engine}: {engine: Engine}) {
 		`Run cleanup${engine.dryRun ? ' (dry run: nothing is deleted)' : ''}`,
 		<>
 			<Text>{countItems(selected.length)} in {tasksOf(selected).length} tasks</Text>
-			<Text>to clean <Text bold color="green">~{humanKb(kbOf(selected))}</Text>{unknown ? ` + ${unknown} command${unknown === 1 ? '' : 's'} of unknown size` : ''}</Text>
-			{refill ? <Text>~{humanKb(kbOf(selected) - refill)} stays free, ~{humanKb(refill)} fills up again with use (↻)</Text> : null}
+			<Text>to clean <Text bold color="green">~{humanKb(sumKb(selected))}</Text>{unknown ? ` + ${unknown} command${unknown === 1 ? '' : 's'} of unknown size` : ''}</Text>
+			{refill ? <Text>~{humanKb(refill)} of it caches that fill up again with use (↻)</Text> : null}
 			{review ? <Text color="yellow">{countItems(review)} marked review</Text> : <Text> </Text>}
 			{manual.length ? <>
 				<Text> </Text>

@@ -150,6 +150,8 @@ the JSON on stdout.
 - `notes`: remarks of the scan worth passing on.
 - `refills` (on an item): `true` for a cache that fills up again with use. When you give a total, say how much
   of it stays free and how much is free only for a while (`estimate.*.refillsKb`).
+- `includes` (on an option): `"@"` when its size contains the size of item `@` of the same task (Homebrew's deep
+  cleanup): do not add the two up.
 - `estimate.recommended` and `estimate.all`: items and kB at each level; `unknownSize` counts the
   items of unknown size. `recommended` takes the recommended items that are not in use and not
   options, from tasks whose scan did not fail (services included, when they offer an item); `all`
@@ -197,13 +199,14 @@ first: `tmpura reports --json`):
   `headless`, `cli`), `dryRun`, `scanOnly` (a headless run that cleaned nothing: no `--run`, or nothing selected).
 - `plan.executed`: the plan this run ran; `plan.created`: `{id, file}` of the plan a dry run wrote.
 - `summary`: `items` (a number), `expectedKb`, `cleaned` and `recommended` (each `{items,
-  expectedKb}`; in a dry run `cleaned` means "would be cleaned"), `failed`, `skipped`, `interrupted`
+  expectedKb}`; in a dry run `cleaned` means "would be cleaned"; `cleaned.refillsKb`: the part of it in caches that fill up
+  again with use, so tell the user that this space is free only for a while), `failed`, `skipped`, `interrupted`
   (numbers), `stoppedByUser`, and `free` (`beforeKb`, `afterKb`, `freedKb`: the measured change of
   free space, `0` in a dry run; `notFreeKb`: cleaned but not seen in the free space when much
   less came free than cleaned, `null` otherwise; the cause is not measured). Report what was cleaned and the change of free space
   as two numbers; never call the cleaned size "freed".
 - `items[]`: `task`, `taskTitle`, `id`, `name` (the text to show: the command or the path),
-  `recommended`, `riskNote`, `status` (`ok`: cleaned, or would be in a dry run; `failed`, `skipped`,
+  `recommended`, `refills` (a cache that fills up again with use), `riskNote`, `status` (`ok`: cleaned, or would be in a dry run; `failed`, `skipped`,
   `interrupted`), `reason`, `expectedKb` and `freedKb` (`null` when it did not run, as in a dry
   run; noisy, do not report it per item). `interrupted` means the item may be partly cleaned;
   running it again is safe.
@@ -213,6 +216,8 @@ first: `tmpura reports --json`):
   within a day), measured swap growth or a drop in free space, and always the Trash, other apps'
   writes and shared copies. Pass them on in plain words, as possible causes.
 - `scanErrors[]`: tasks whose scan failed or whose meta is invalid (an own task: `tmpura task test <file>` shows the same message). `findings`: the analysis, in a scan-only report.
+- `denied[]`: folders macOS did not let tmpura read, so what they hold is missing from the report: name them, and
+  how to allow access (see "Reading a scan").
 
 ## Own tasks
 

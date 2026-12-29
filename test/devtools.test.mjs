@@ -206,6 +206,7 @@ test('cache_chrome: only Chrome, never Android Studio (its Local History is in t
 	const d = devCase(t, 'cache_chrome');
 	const g = 'Library/Caches/Google';
 	d.files(`${g}/Chrome/a`, `${g}/Chrome Canary/a`, `${g}/AndroidStudio2026.1/LocalHistory/changes.storageData`, `${g}/ChromeRemoteDesktop/a`, `${g}/Other/a`);
+	writeFileSync(d.path(`${g}/Chrome Notes`), 'a file');
 	assert.deepEqual((await d.scan()).map(i => i.id).sort(), [d.path(`${g}/Chrome`), d.path(`${g}/Chrome Canary`)]);
 });
 
@@ -234,6 +235,43 @@ test('stale_node_modules: a change at any depth, or anywhere in the repository, 
 	writeFileSync(d.path('p/old/src/ui/deep/b.ts'), 'edited since the scan');
 	assert.deepEqual(await d.run(nm('p/old')), ['skip', nm('p/old'), 'the project changed since the scan']);
 	assert.ok(d.has('p/old/node_modules/x/new.js'));
+});
+
+test('stale_node_modules: cleaning one does not make its neighbours look used, an edit in between does', async t => {
+	const d = devCase(t, 'stale_node_modules');
+	const dirs = ['mono/a', 'mono/b', 'mono'];
+	d.files('mono/.git/HEAD', ...dirs.map(p => `${p}/node_modules/x/i.js`), 'mono/b/index.js');
+	age(200, ...['mono/.git/HEAD', 'mono/.git', 'mono/b/index.js', ...dirs].map(d.path));
+	const [a, b, root] = dirs.map(p => d.path(`${p}/node_modules`));
+	const run = async ids => (await d.c.bash('stale_node_modules', 'run', {ids})).lines.filter(l => l[0] !== 'start').map(l => l.slice(0, 2));
+	assert.deepEqual(await run([root, a]), [['ok', root], ['ok', a]]);
+	assert.deepEqual((await d.scan()).map(i => i.id), [b], 'a second scan still finds the rest');
+	writeFileSync(d.path('mono/b/index.js'), 'edited');
+	assert.deepEqual(await run([b]), [['skip', b]]);
+	assert.deepEqual([d.has('mono/node_modules'), d.has('mono/a/node_modules'), d.has('mono/b/node_modules')], [false, false, true]);
+});
+
+test('package_managers: old npm logs and npx packages are items of their own, and a plan cleans only those', async t => {
+	const d = devCase(t, 'package_managers');
+	const old = d.files('.npm/_logs/old.log', 'moved/_logs/old.log');
+	d.files('.npm/_logs/new.log', '.npm/_npx/abc/package.json', '.npm/_npx/def/package.json');
+	const npx = d.path('.npm/_npx/abc');
+	age(40, ...old, npx);
+	assert.deepEqual(brief(await d.scan()).sort(), [['@@pnpm', 'yes'], [old[0], 'yes'], [npx, 'yes']].sort());
+	const plan = async () => {
+		const r = await d.c.tmpura(['clean', '--select', '-', '--dry-run', '--json'], {input: JSON.stringify([old[0], npx].map(id => ({task: 'package_managers', id})))});
+		return JSON.parse(r.stdout).id;
+	};
+	const run = async id => JSON.parse((await d.c.tmpura(['clean', '--plan', id, '--json'])).stdout).items.map(i => i.status);
+	const id = await plan();
+	d.tool('npm', `[ "$*" = "config get cache" ] && echo ${q(d.path('moved'))}`);
+	assert.deepEqual(await run(id), ['skipped', 'skipped'], 'npm uses another cache now');
+	assert.deepEqual([old[0], old[1], npx].map(existsSync), [true, true, true]);
+	d.tool('npm');
+	assert.deepEqual(await run(await plan()), ['ok', 'ok']);
+	assert.deepEqual([old[0], old[1], npx, d.path('.npm/_logs/new.log'), d.path('.npm/_npx/def')].map(existsSync), [false, true, false, true, true]);
+	const [log] = d.files('.npm/_logs/used.log');
+	assert.deepEqual(await d.run(log), ['skip', log, 'used since the scan']);
 });
 
 test('downloads_old: an item that arrived now is not old, whatever date it carries', async t => {

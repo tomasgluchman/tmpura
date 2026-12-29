@@ -66,7 +66,7 @@ export interface TaskTest {
 	scan: {
 		ok: boolean;
 		error: string | null;
-		items: {id: string; label: string; kb: number | null; recommended: boolean; manual: boolean; refills: boolean; detail: string; inUse: string | null; option: boolean}[];
+		items: {id: string; label: string; kb: number | null; recommended: boolean; manual: boolean; refills: boolean; includes: string | null; detail: string; inUse: string | null; option: boolean}[];
 		notes: string[];
 		denied: string[]; // folders it may not read
 		restart: {kb: number; exact: boolean; text: string}[];
@@ -123,8 +123,8 @@ export async function testTask(path: string, as = path): Promise<TaskTest> {
 			else if (line.kind === 'denied') s.denied.push(line.path);
 			else if (line.kind === 'restart') s.restart.push({kb: line.kb, exact: line.exact, text: line.text});
 			else if (line.kind === 'item') {
-				const {kind, inUse, ...item} = line;
-				s.items.push({refills: values.refills === 'yes', ...item, inUse: inUse || null, option: isOption(item)});
+				const {kind, inUse, includesMain, ...item} = line;
+				s.items.push({refills: values.refills === 'yes', ...item, includes: includesMain && s.items.some(i => i.id === '@') ? '@' : null, inUse: inUse || null, option: isOption(item)});
 			}
 		});
 		s.error = scriptError(scan, 'scan', SCAN_TIMEOUT);
