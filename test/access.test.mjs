@@ -162,3 +162,19 @@ test('the restart command lets apps ask to save: never shutdown', async t => {
 	const restart = (await blocks()).find(b => b.title.startsWith('Running for 30 days'));
 	assert.equal(restart.cmd, `osascript -e 'tell application "System Events" to restart'`);
 });
+
+test('a stuck audio or Bluetooth service: the analysis gives the sudo command to copy, only while it is stuck', async t => {
+	const {c, blocks} = analysisCase(t);
+	const sudo = async () => (await blocks()).map(b => b.cmd).filter(x => x.startsWith('sudo'));
+	// In some languages ps writes 9,5 unless LC_ALL=C.
+	const ps = (audio, bluetooth) => c.stub('ps', `case "$*" in *pcpu=,comm=*) printf '%5s %s\\n' ${audio} coreaudiod ${bluetooth} bluetoothd 99.0 'other bluetoothd' | { [ "\${LC_ALL:-}" = C ] && cat || tr . ,; } ;; esac`);
+	ps('9.5', '80.0');
+	assert.deepEqual(await sudo(), []);
+	c.task('dock', {scan: 'hot coreaudiod && item_cmd || return 0'});
+	assert.deepEqual((await c.bash('dock', 'scan')).lines.filter(l => l[0]), []);
+	ps('95.5', '3.0');
+	assert.equal((await c.bash('dock', 'scan')).lines.length, 1);
+	assert.deepEqual(await sudo(), ['sudo killall coreaudiod']);
+	ps('95.5', '120.1');
+	assert.deepEqual(await sudo(), ['sudo killall coreaudiod', 'sudo pkill bluetoothd']);
+});
