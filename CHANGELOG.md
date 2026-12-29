@@ -2,6 +2,47 @@
 
 What changed for users, newest first. The version policy is in RELEASING.md.
 
+## 0.7.0 (unreleased)
+
+### Breaking
+
+- **Audio and Bluetooth restarts are no longer cleanup tasks** (`svc_audio`, `svc_bluetooth`): they need `sudo`. When
+  one of the services is stuck, the analysis gives you the command to run. No built-in task uses `sudo` any more.
+- **Old npm logs and npx packages are separate items** instead of the one item `@@npm-old`. Remove that id
+  from selections you saved for `clean --select`.
+- **Plans made before the upgrade are refused** (exit 3), as after every update. Make a new dry run.
+- `tmpura analyze` exits 1 when the analysis fails or takes too long. Before, it exited 0.
+- In the dashboard you can select items only once the scan is done.
+
+### Fixes
+
+- **The Chrome task no longer offers Android Studio's folder.** That folder holds Local History, which nothing brings
+  back, and it was recommended. Only Chrome's own folders are offered now.
+- `node_modules`: a change at any depth, or anywhere in the same repository, now counts as use, and is checked again
+  right before deleting. When you clean only some `node_modules` of a repository, the rest is offered again
+  after 90 days.
+- Downloads: the age counts from when an item arrived, not only from the date it carries. Installers are offered
+  after 7 days instead of at once.
+- npm: a plan deletes only the old logs and npx packages it lists, and skips a package used since the scan.
+- pip: no window asks you to install Apple's developer tools when they are missing.
+- The sizes of the npm and bun caches come from the folder the tool really uses.
+- Services such as the Dock no longer look stuck on a Mac whose language writes decimals with a comma.
+
+### New
+
+- **What tmpura cannot see, it says.** A folder that macOS blocks shows *no access* instead of looking empty, and
+  the analysis opens the Full Disk Access setting for you. An item that can be read only in part is never
+  recommended. A scan that takes too long shows *timed out*, and no level selects its items.
+- **`↻` marks caches that fill up again with use.** The confirmation and the report say how much of the total they are.
+- Homebrew: the cleanup shows the size `brew cleanup --dry-run` reports. With the deep cleanup also selected,
+  totals count the shared part once.
+- The analysis lists the largest hidden folders (`~/.ollama`, `~/.cache/*`, …) and large files in hidden folders of
+  projects. Its restart command lets apps ask you to save first.
+- Text output of the analysis includes the explanations, not only the titles.
+- For your own tasks (TASKS.md): `REFILLS`, `readable`, `has`, `$RUN_STATE`, and an `option_cmd` whose size includes
+  the task's own item. A folder measured with `dir_kb` that can be read only in part is no longer recommended.
+- JSON: items have `refills` and `includes`, totals have `refillsKb`, and scans and reports have `denied`.
+
 ## 0.6.0
 
 ### Breaking
